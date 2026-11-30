@@ -1,1039 +1,491 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GIO Minecraft 2D Skin Generator & Downloader</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <style>
-    body {
-      font-family: 'Inter', sans-serif;
-      background-color: #0b0e14;
-      color: #f1f5f9;
-    }
-    .font-mono-code {
-      font-family: 'JetBrains Mono', monospace;
-    }
-    /* Ensure crisp pixel-art scaling for the 64x64 texture preview */
-    .pixelated {
-      image-rendering: -moz-crisp-edges;
-      image-rendering: -webkit-crisp-edges;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
-    }
-    /* Subtle Minecraft-inspired checkerboard background behind transparent UV regions */
-    .checkerboard-bg {
-      background-color: #141923;
-      background-image:
-        linear-gradient(45deg, #1b2230 25%, transparent 25%),
-        linear-gradient(-45deg, #1b2230 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #1b2230 75%),
-        linear-gradient(-45deg, transparent 75%, #1b2230 75%);
-      background-size: 16px 16px;
-      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
-    }
-    #three-container canvas {
-      display: block;
-      width: 100% !important;
-      height: 100% !important;
-      cursor: grab;
-    }
-    #three-container canvas:active {
-      cursor: grabbing;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Luba Script Wall</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --card: #141a22;
+    --border: #243044;
+    --text: #e8eef7;
+    --muted: #8b9bb0;
+    --accent: #3b82f6;
+    --accent2: #06b6d4;
+    --danger: #ef4444;
+    --ok: #22c55e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  }
+  body {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 16px 14px 100px;
+  }
+  h1 {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .sub { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+  #feed { margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .name {
+    font-weight: 650;
+    font-size: 0.95rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta { color: var(--muted); font-size: 0.75rem; }
+  .preview {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    color: var(--muted);
+    background: #0a0e13;
+    border-radius: 8px;
+    padding: 8px 10px;
+    max-height: 72px;
+    overflow: hidden;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  button, .btn {
+    appearance: none;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-weight: 600;
+    font-size: 0.88rem;
+    cursor: pointer;
+    color: #fff;
+    background: var(--accent);
+  }
+  button.secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
+  button.play { background: linear-gradient(135deg, #06b6d4, #3b82f6); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 40px 12px;
+    font-size: 0.9rem;
+  }
+
+  /* FAB */
+  #fab {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 50;
+    width: min(420px, calc(100% - 28px));
+    padding: 14px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #2563eb, #0891b2);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    font-size: 1rem;
+  }
+
+  /* Modals */
+  .overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.65);
+    z-index: 100;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 12px;
+  }
+  .overlay.open { display: flex; }
+  .sheet {
+    width: min(520px, 100%);
+    background: #10161f;
+    border: 1px solid var(--border);
+    border-radius: 16px 16px 12px 12px;
+    padding: 16px;
+    max-height: min(90vh, 640px);
+    overflow: auto;
+  }
+  .sheet h2 { font-size: 1.05rem; margin-bottom: 12px; }
+  label {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin: 10px 0 6px;
+  }
+  input, textarea {
+    width: 100%;
+    background: #0a0e13;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    padding: 11px 12px;
+    font-size: 0.95rem;
+  }
+  textarea {
+    min-height: 160px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    resize: vertical;
+  }
+  .row { display: flex; gap: 8px; margin-top: 14px; }
+  .row button { flex: 1; }
+  .err { color: var(--danger); font-size: 0.82rem; margin-top: 8px; min-height: 1.2em; }
+  .ok { color: var(--ok); font-size: 0.82rem; margin-top: 8px; }
+
+  /* Play overlay — isolated iframe so big scripts don't freeze the wall */
+  #playOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: #000;
+    flex-direction: column;
+  }
+  #playOverlay.open { display: flex; }
+  #playBar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #0f141c;
+    border-bottom: 1px solid #243044;
+  }
+  #playBar .title {
+    flex: 1;
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #playFrame {
+    flex: 1;
+    width: 100%;
+    border: 0;
+    background: #111;
+  }
+</style>
 </head>
-<body class="min-h-screen flex flex-col justify-between selection:bg-emerald-500 selection:text-white">
+<body>
+  <h1>Script Wall</h1>
+  <p class="sub">Posted HTML snippets · Copy or Play in-page</p>
+  <div id="feed"></div>
 
-  <!-- Top Navigation Bar -->
-  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <!-- Pixel Creeper/Skin Icon SVG -->
-        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center shadow-inner">
-          <svg class="w-6 h-6 text-emerald-400" viewBox="0 0 16 16" fill="currentColor">
-            <rect x="2" y="2" width="12" height="12" rx="1" fill="#f5b895"/>
-            <rect x="2" y="2" width="12" height="3" fill="#3b2514"/>
-            <rect x="4" y="7" width="2" height="2" fill="#ffffff"/>
-            <rect x="5" y="7" width="1" height="2" fill="#1a1a1a"/>
-            <rect x="10" y="7" width="2" height="2" fill="#ffffff"/>
-            <rect x="10" y="7" width="1" height="2" fill="#1a1a1a"/>
-          </svg>
-        </div>
-        <div>
-          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
-            GIO Minecraft Skin Studio
-            <span class="text-xs font-mono-code px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">64×64 PNG</span>
-          </h1>
-          <p class="text-xs text-slate-400">Ready-to-upload 2D skin texture for Java &amp; Bedrock Editions</p>
-        </div>
-      </div>
+  <button type="button" id="fab">+ Post script</button>
 
-      <!-- Primary Download Action in Header -->
-      <button id="header-download-btn" type="button"
-        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-semibold text-sm shadow-lg shadow-emerald-500/20 transition-all cursor-pointer">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
-        </svg>
-        Download 2D Skin (.PNG)
-      </button>
-    </div>
-  </header>
-
-  <!-- Main Workspace -->
-  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1">
-    <!-- Toast Notification Banner -->
-    <div id="toast-banner" class="hidden mb-6 px-4 py-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-sm flex items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <svg class="w-5 h-5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-        </svg>
-        <span id="toast-message">Downloaded <strong>gio-minecraft-skin.png</strong> (64×64 pixels)!</span>
-      </div>
-      <button id="toast-close" type="button" class="text-emerald-400 hover:text-white text-xs font-medium px-2 py-1">Dismiss</button>
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-
-      <!-- Left Column: Interactive 3D Character Preview -->
-      <section class="lg:col-span-5 bg-slate-900/80 border border-slate-800 rounded-2xl p-5 flex flex-col shadow-xl">
-        <div class="flex items-center justify-between mb-3">
-          <div>
-            <h2 class="text-base font-semibold text-white">Live 3D Character Preview</h2>
-            <p class="text-xs text-slate-400">Drag to rotate &bull; Inspect head, black suit &amp; chest logo</p>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button id="toggle-spin-btn" type="button"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
-              Pause Spin
-            </button>
-            <button id="reset-cam-btn" type="button"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
-              Front View
-            </button>
-          </div>
-        </div>
-
-        <!-- 3D Viewport -->
-        <div id="three-container" class="relative w-full h-[360px] sm:h-[410px] rounded-xl overflow-hidden bg-gradient-to-b from-slate-800/60 via-slate-900 to-slate-950 border border-slate-800">
-          <div class="absolute bottom-3 left-3 z-10 pointer-events-none bg-slate-950/75 backdrop-blur-sm border border-slate-800 px-2.5 py-1 rounded-lg text-[11px] text-slate-300 font-mono-code">
-            Model: <span id="model-badge" class="text-emerald-400 font-semibold">Classic (4px)</span>
-          </div>
-        </div>
-
-        <!-- Main Download CTA -->
-        <div class="mt-4">
-          <button id="main-download-btn" type="button"
-            class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.99] text-slate-950 font-bold text-base shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2.5 transition-all cursor-pointer">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
-            </svg>
-            Download 2D Skin File (64×64 PNG)
-          </button>
-          <p class="text-center text-xs text-slate-400 mt-2">
-            Exports exact native <code class="text-slate-200 font-mono-code">64×64</code> PNG (<code class="text-slate-200 font-mono-code">gio-minecraft-skin.png</code>)
-          </p>
-        </div>
-      </section>
-
-      <!-- Right Column: 2D UV Texture Map + Customizer + Upload Guide -->
-      <div class="lg:col-span-7 flex flex-col gap-6">
-
-        <!-- 2D Texture Map Card -->
-        <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div>
-              <h2 class="text-base font-semibold text-white">2D Minecraft Skin Texture (64×64 UV Map)</h2>
-              <p class="text-xs text-slate-400">Actual pixel-for-pixel skin file used by Minecraft</p>
-            </div>
-            <label class="inline-flex items-center gap-2 text-xs text-slate-300 bg-slate-800/90 border border-slate-700 px-3 py-1.5 rounded-lg cursor-pointer select-none">
-              <input id="toggle-uv-guides" type="checkbox" checked class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-900 border-slate-600" />
-              Show UV Part Labels
-            </label>
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-            <!-- Scaled 2D UV Canvas -->
-            <div class="md:col-span-7 flex flex-col items-center">
-              <div class="relative w-full max-w-[340px] aspect-square rounded-xl overflow-hidden border-2 border-slate-700 checkerboard-bg shadow-inner">
-                <canvas id="preview-uv-canvas" width="512" height="512" class="w-full h-full pixelated block"></canvas>
-              </div>
-              <div class="mt-2 flex items-center gap-3 text-[11px] text-slate-400 font-mono-code">
-                <span>Native Size: 64×64 px</span>
-                <span>&bull;</span>
-                <span>Format: RGBA PNG</span>
-              </div>
-            </div>
-
-            <!-- Customization Controls -->
-            <div class="md:col-span-5 flex flex-col gap-3.5 bg-slate-950/60 border border-slate-800/90 rounded-xl p-4">
-              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Quick Skin Options</h3>
-
-              <!-- GIO Chest Layout -->
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">"GIO" Chest Pixel Layout</label>
-                <div class="grid grid-cols-2 gap-2">
-                  <button type="button" data-layout="horizontal"
-                    class="layout-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition cursor-pointer">
-                    Horizontal (GIO)
-                  </button>
-                  <button type="button" data-layout="stacked"
-                    class="layout-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 transition cursor-pointer">
-                    Vertical Stack
-                  </button>
-                </div>
-              </div>
-
-              <!-- Arm Width (Steve vs Alex) -->
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Arm Model Type</label>
-                <div class="grid grid-cols-2 gap-2">
-                  <button type="button" data-arms="classic"
-                    class="arms-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition cursor-pointer">
-                    Classic (4px)
-                  </button>
-                  <button type="button" data-arms="slim"
-                    class="arms-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 transition cursor-pointer">
-                    Slim (3px)
-                  </button>
-                </div>
-              </div>
-
-              <!-- GIO Text Color -->
-              <div class="flex items-center justify-between gap-2 pt-1">
-                <label for="text-color-picker" class="text-xs font-medium text-slate-300">"GIO" Text Color</label>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" data-textcolor="#ffffff" class="color-preset w-5 h-5 rounded-full bg-white border border-slate-500 cursor-pointer" title="Pure White"></button>
-                  <button type="button" data-textcolor="#34d399" class="color-preset w-5 h-5 rounded-full bg-emerald-400 border border-slate-600 cursor-pointer" title="Emerald"></button>
-                  <button type="button" data-textcolor="#38bdf8" class="color-preset w-5 h-5 rounded-full bg-sky-400 border border-slate-600 cursor-pointer" title="Diamond Blue"></button>
-                  <button type="button" data-textcolor="#facc15" class="color-preset w-5 h-5 rounded-full bg-yellow-400 border border-slate-600 cursor-pointer" title="Gold"></button>
-                  <input id="text-color-picker" type="color" value="#ffffff" class="w-6 h-6 rounded bg-transparent border-0 cursor-pointer" />
-                </div>
-              </div>
-
-              <!-- Suit Shade (Pure Black vs Charcoal Shading) -->
-              <div class="flex items-center justify-between gap-2">
-                <label for="suit-shade-toggle" class="text-xs font-medium text-slate-300">Subtle Black Shading</label>
-                <input id="suit-shade-toggle" type="checkbox" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-900 border-slate-600 cursor-pointer" />
-              </div>
-
-              <button id="reset-defaults-btn" type="button"
-                class="mt-1 w-full py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition cursor-pointer">
-                Reset to Original Default
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <!-- How to Use in Minecraft Guide -->
-        <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <h3 class="text-sm font-semibold text-white mb-3 flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-            How to Apply This 2D Skin in Minecraft
-          </h3>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-slate-300">
-            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5">
-              <div class="font-semibold text-emerald-400 mb-1">Minecraft: Java Edition</div>
-              <ol class="list-decimal list-inside space-y-1 text-slate-400">
-                <li>Click <strong class="text-slate-200">Download 2D Skin File</strong> above.</li>
-                <li>Open the <strong class="text-slate-200">Minecraft Launcher</strong> &rarr; <strong class="text-slate-200">Skins</strong> tab.</li>
-                <li>Click <strong class="text-slate-200">New Skin</strong>, select <strong class="text-slate-200">Classic</strong>, and browse for <code class="text-slate-200">gio-minecraft-skin.png</code>.</li>
-                <li>Click <strong class="text-slate-200">Save &amp; Use</strong>!</li>
-              </ol>
-            </div>
-            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5">
-              <div class="font-semibold text-sky-400 mb-1">Minecraft: Bedrock Edition (PC / Mobile)</div>
-              <ol class="list-decimal list-inside space-y-1 text-slate-400">
-                <li>Download <code class="text-slate-200">gio-minecraft-skin.png</code> to your device.</li>
-                <li>Open Minecraft &rarr; <strong class="text-slate-200">Dressing Room</strong> &rarr; <strong class="text-slate-200">Edit Character</strong>.</li>
-                <li>Go to <strong class="text-slate-200">Owned Skins</strong> &rarr; <strong class="text-slate-200">Choose New Skin</strong>.</li>
-                <li>Select the downloaded PNG file and pick the standard arm model.</li>
-              </ol>
-            </div>
-          </div>
-        </section>
-
+  <!-- Password -->
+  <div class="overlay" id="passOverlay">
+    <div class="sheet">
+      <h2>Enter password</h2>
+      <label for="passInput">Password</label>
+      <input id="passInput" type="password" autocomplete="current-password" placeholder="Password">
+      <div class="err" id="passErr"></div>
+      <div class="row">
+        <button type="button" class="secondary" id="passCancel">Cancel</button>
+        <button type="button" id="passGo">Enter</button>
       </div>
     </div>
-  </main>
+  </div>
 
-  <footer class="border-t border-slate-800/80 py-4 text-center text-xs text-slate-500">
-    Pixel-accurate 64×64 Minecraft 1.8+ Skin Texture Generator &bull; 100% Client-Side HTML5 Canvas
-  </footer>
+  <!-- Post form -->
+  <div class="overlay" id="formOverlay">
+    <div class="sheet">
+      <h2>Post HTML</h2>
+      <label for="postName">Name</label>
+      <input id="postName" maxlength="80" placeholder="e.g. Dive game fix">
+      <label for="postHtml">HTML script</label>
+      <textarea id="postHtml" placeholder="Paste full HTML here…"></textarea>
+      <div class="err" id="formErr"></div>
+      <div class="ok" id="formOk"></div>
+      <div class="row">
+        <button type="button" class="secondary" id="formCancel">Cancel</button>
+        <button type="button" id="formSend">Send</button>
+      </div>
+    </div>
+  </div>
 
-  <!-- Hidden native 64x64 offscreen canvas used for exact PNG export and Three.js texture -->
-  <canvas id="native-skin-canvas" width="64" height="64" class="hidden"></canvas>
+  <!-- Play -->
+  <div id="playOverlay">
+    <div id="playBar">
+      <button type="button" class="secondary" id="playClose">← Back</button>
+      <div class="title" id="playTitle">Preview</div>
+    </div>
+    <iframe id="playFrame" title="Preview" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-same-origin"></iframe>
+  </div>
 
-  <script>
-    /**
-     * State configuration for the GIO Minecraft Skin
-     */
-    const skinState = {
-      layout: 'horizontal',     // 'horizontal' or 'stacked'
-      arms: 'classic',          // 'classic' (4px) or 'slim' (3px)
-      textColor: '#ffffff',     // Pixel color for "GIO"
-      subtleShading: false,     // Pure #050505 black vs subtle depth pixels
-      showUvGuides: true,       // Show UV part labels on the enlarged 2D preview
-      autoSpin: true            // Auto-rotate 3D preview
-    };
+<script>
+(function () {
+  const PASSWORD = 'kobiTheowner'; // change if you want
+  const STORE_KEY = 'luba_script_wall_v1';
+  const MAX_HTML_CHARS = 2_500_000; // ~2.5MB text — big scripts OK without killing the list UI
+  const PREVIEW_CHARS = 280;
 
-    const nativeCanvas = document.getElementById('native-skin-canvas');
-    const nativeCtx = nativeCanvas.getContext('2d');
-    nativeCtx.imageSmoothingEnabled = false;
+  const feed = document.getElementById('feed');
+  const fab = document.getElementById('fab');
+  const passOverlay = document.getElementById('passOverlay');
+  const formOverlay = document.getElementById('formOverlay');
+  const passInput = document.getElementById('passInput');
+  const passErr = document.getElementById('passErr');
+  const formErr = document.getElementById('formErr');
+  const formOk = document.getElementById('formOk');
+  const postName = document.getElementById('postName');
+  const postHtml = document.getElementById('postHtml');
+  const playOverlay = document.getElementById('playOverlay');
+  const playFrame = document.getElementById('playFrame');
+  const playTitle = document.getElementById('playTitle');
 
-    const previewCanvas = document.getElementById('preview-uv-canvas');
-    const previewCtx = previewCanvas.getContext('2d');
-    previewCtx.imageSmoothingEnabled = false;
-
-    /**
-     * Helper to draw a single exact pixel at (x, y) on the 64x64 skin canvas
-     */
-    function setPixel(ctx, x, y, color) {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, 1, 1);
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
     }
+  }
 
-    /**
-     * Helper to fill a rectangle of exact pixels on the 64x64 skin canvas
-     */
-    function fillPixels(ctx, x, y, w, h, color) {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, w, h);
-    }
-
-    /**
-     * Generates the exact 64x64 Minecraft skin texture on the native canvas
-     */
-    function generateSkinTexture() {
-      // Clear entire 64x64 canvas (transparent background for unused UV areas)
-      nativeCtx.clearRect(0, 0, 64, 64);
-
-      // Color Palette
-      const skinBase = '#f5b895';
-      const skinShade = '#e3a17d';
-      const skinNose = '#d68e69';
-      const hairBase = '#3b2514';
-      const hairDark = '#2d1b0e';
-      const hairLight = '#4a301b';
-      const eyeWhite = '#ffffff';
-      const eyePupil = '#111111';
-
-      // Black suit colors (pure black default, or subtle obsidian shading if enabled)
-      const suitMain = '#050505';
-      const suitEdge = skinState.subtleShading ? '#121215' : '#050505';
-
-      // ==========================================
-      // 1. HEAD (Base Layer: x: 0..32, y: 0..16)
-      // ==========================================
-
-      // Head Top (8,0 -> 16,8) - Dark Brown Hair with subtle pixel texture
-      fillPixels(nativeCtx, 8, 0, 8, 8, hairBase);
-      setPixel(nativeCtx, 9, 1, hairDark);
-      setPixel(nativeCtx, 13, 2, hairLight);
-      setPixel(nativeCtx, 11, 5, hairDark);
-      setPixel(nativeCtx, 14, 6, hairLight);
-      setPixel(nativeCtx, 10, 3, hairLight);
-
-      // Head Bottom (16,0 -> 24,8) - Peach Skin Neck/Chin
-      fillPixels(nativeCtx, 16, 0, 8, 8, skinShade);
-
-      // Head Right Side (0,8 -> 8,16)
-      fillPixels(nativeCtx, 0, 8, 8, 8, skinBase);
-      fillPixels(nativeCtx, 0, 8, 8, 3, hairBase); // Top hair band
-      fillPixels(nativeCtx, 0, 11, 3, 3, hairBase); // Back-side hair
-      setPixel(nativeCtx, 3, 11, hairDark); // Sideburn pixel
-      setPixel(nativeCtx, 1, 9, hairLight);
-
-      // Head Front Face (8,8 -> 16,16)
-      fillPixels(nativeCtx, 8, 8, 8, 8, skinBase);
-      // Hair fringe across top 2 rows + side temples
-      fillPixels(nativeCtx, 8, 8, 8, 2, hairBase);
-      setPixel(nativeCtx, 8, 10, hairBase);
-      setPixel(nativeCtx, 15, 10, hairBase);
-      setPixel(nativeCtx, 10, 8, hairLight);
-      setPixel(nativeCtx, 13, 9, hairDark);
-
-      // Classic Minecraft Eyes on row y=12 (white outer, dark pupil inner)
-      setPixel(nativeCtx, 9, 12, eyeWhite);
-      setPixel(nativeCtx, 10, 12, eyePupil);
-      setPixel(nativeCtx, 13, 12, eyePupil);
-      setPixel(nativeCtx, 14, 12, eyeWhite);
-
-      // Subtle nose/cheek shading
-      setPixel(nativeCtx, 11, 13, skinShade);
-      setPixel(nativeCtx, 12, 13, skinShade);
-      setPixel(nativeCtx, 11, 14, skinNose);
-      setPixel(nativeCtx, 12, 14, skinNose);
-
-      // Head Left Side (16,8 -> 24,16)
-      fillPixels(nativeCtx, 16, 8, 8, 8, skinBase);
-      fillPixels(nativeCtx, 16, 8, 8, 3, hairBase);
-      fillPixels(nativeCtx, 21, 11, 3, 3, hairBase);
-      setPixel(nativeCtx, 20, 11, hairDark);
-      setPixel(nativeCtx, 22, 9, hairLight);
-
-      // Head Back (24,8 -> 32,16) - Full dark brown hair
-      fillPixels(nativeCtx, 24, 8, 8, 8, hairBase);
-      setPixel(nativeCtx, 26, 10, hairDark);
-      setPixel(nativeCtx, 29, 11, hairLight);
-      setPixel(nativeCtx, 27, 13, hairLight);
-      setPixel(nativeCtx, 30, 14, hairDark);
-
-      // ==========================================
-      // 2. RIGHT LEG (Base: x: 0..16, y: 16..32)
-      // ==========================================
-      // Top (4,16..8,20), Bottom (8,16..12,20), Right/Front/Left/Back (0,20..16,32)
-      fillPixels(nativeCtx, 4, 16, 8, 4, suitMain);
-      fillPixels(nativeCtx, 0, 20, 16, 12, suitMain);
-      if (skinState.subtleShading) {
-        fillPixels(nativeCtx, 4, 31, 4, 1, suitEdge); // Shoe sole hint
-      }
-
-      // ==========================================
-      // 3. TORSO (Base: x: 16..40, y: 16..32)
-      // ==========================================
-      // Top (20,16..28,20), Bottom (28,16..36,20)
-      fillPixels(nativeCtx, 20, 16, 16, 4, suitMain);
-      // Right (16,20..20,32), Front (20,20..28,32), Left (28,20..32,32), Back (32,20..40,32)
-      fillPixels(nativeCtx, 16, 20, 24, 12, suitMain);
-
-      if (skinState.subtleShading) {
-        // Subtle collar/hem trim
-        fillPixels(nativeCtx, 20, 31, 8, 1, suitEdge);
-        fillPixels(nativeCtx, 32, 31, 8, 1, suitEdge);
-      }
-
-      // ==========================================
-      // 4. PIXEL ART "GIO" ON TORSO FRONT
-      // Torso Front UV coordinates: x = 20..27 (8px wide), y = 20..31 (12px tall)
-      // ==========================================
-      drawGioLogo(nativeCtx, skinState.textColor, skinState.layout);
-
-      // ==========================================
-      // 5. RIGHT ARM (Base: x: 40..56, y: 16..32)
-      // ==========================================
-      const armWidth = skinState.arms === 'slim' ? 3 : 4;
-      // Top & Bottom faces
-      fillPixels(nativeCtx, 44, 16, armWidth * 2, 4, suitMain);
-      // Side, Front, Side, Back faces
-      fillPixels(nativeCtx, 40, 20, 4 + armWidth + 4 + armWidth, 12, suitMain);
-      if (skinState.subtleShading) {
-        fillPixels(nativeCtx, 44, 30, armWidth, 1, suitEdge);
-      }
-
-      // ==========================================
-      // 6. LEFT LEG (Base: x: 16..32, y: 48..64)
-      // ==========================================
-      fillPixels(nativeCtx, 20, 48, 8, 4, suitMain);
-      fillPixels(nativeCtx, 16, 52, 16, 12, suitMain);
-      if (skinState.subtleShading) {
-        fillPixels(nativeCtx, 20, 63, 4, 1, suitEdge);
-      }
-
-      // ==========================================
-      // 7. LEFT ARM (Base: x: 32..48, y: 48..64)
-      // ==========================================
-      fillPixels(nativeCtx, 36, 48, armWidth * 2, 4, suitMain);
-      fillPixels(nativeCtx, 32, 52, 4 + armWidth + 4 + armWidth, 12, suitMain);
-      if (skinState.subtleShading) {
-        fillPixels(nativeCtx, 36, 62, armWidth, 1, suitEdge);
-      }
-
-      // Update both the 2D UV preview canvas and the 3D Three.js character
-      renderScaled2DPreview();
-      if (typeof update3DTexture === 'function') {
-        update3DTexture();
-      }
-    }
-
-    /**
-     * Draws crisp pixel-art "GIO" onto the Torso Front (x: 20..27, y: 20..31)
-     */
-    function drawGioLogo(ctx, color, layout) {
-      if (layout === 'horizontal') {
-        // Torso Front is 8px wide (x = 20..27), 12px tall (y = 20..31).
-        // We craft a super legible 8px-wide layout:
-        // 'G' (3x5 at x=20..22, y=23..27)
-        // 'I' (1x5 at x=24, y=23..27)
-        // 'O' (2x5 or 3x5? Let's do G=3px (20,21,22), gap=0? No, 1px gap makes it super readable!)
-        // Wait: 8 pixels total width (20, 21, 22, 23, 24, 25, 26, 27):
-        // G = 3px (x: 20, 21, 22)
-        // gap = 1px (x: 23)
-        // I = 1px (x: 24)
-        // gap = 1px (x: 25)
-        // O = 2px? Or G=2px, I=1px, O=3px? Let's test legibility:
-        // Actually, 3px 'G' (x=20..22), 1px 'I' (x=24), and 3px 'O' (x=25..27)? No, 1px gap between I and O needs x=25 gap, leaving x=26..27 (2px) for O, OR:
-        // Let's compare:
-        // Option A (1px gaps): G (2px wide: x=20..21) + gap (22) + I (1px: x=23) + gap (24) + O (3px: x=25..27) = 8px!
-        // Option B (3-1-3 across 8px): G at x=20..22 (3px), I at x=24 (1px, 1px gap from G!), O at x=25..27 (3px, touches I at x=24? No, x=24 is I, x=25 is O's left bar).
-        // Even better: 3px 'G' (x=20..22), 1px gap (x=23), 1px 'I' (x=24), 1px gap (x=25), 2px 'O' (x=26..27) -> "O" is a tall clean rectangle!
-        // Let's draw a 6-pixel-tall crisp font (y = 22..27) so 'G', 'I', and 'O' are unmistakably sharp!
-
-        const startY = 23; // Vertically centered in chest (y=20..31)
-
-        // Letter 'G' (x: 20..22, y: 23..27 -> 3x5 pixel bitmap)
-        const glyphG = [
-          [1, 1, 1],
-          [1, 0, 0],
-          [1, 0, 1],
-          [1, 0, 1],
-          [1, 1, 1]
-        ];
-        // Letter 'I' (x: 24, y: 23..27 -> 1x5 pixel bitmap)
-        const glyphI = [
-          [1],
-          [1],
-          [1],
-          [1],
-          [1]
-        ];
-        // Letter 'O' (x: 26..27, y: 23..27 -> 2x5 hollow pixel bitmap)
-        const glyphO = [
-          [1, 1],
-          [1, 1],
-          [1, 1],
-          [1, 1],
-          [1, 1]
-        ];
-        // Hollow interior of 'O' is cleaner with 3px width! Let's check: if 'G' is 2px (20..21) or 'O' is 3px:
-        // Wait: if we use y = 23..27 (5 rows):
-        // 'G' (3x5 at x=20..22):
-        // ###
-        // #..
-        // #.#
-        // #.#
-        // ###
-        // 'I' (1x5 at x=24):
-        // #
-        // #
-        // #
-        // #
-        // #
-        // 'O' (2x6 or 2x5 at x=26..27):
-        // ##
-        // ## -> Wait, 2x5 solid looks like a block unless it's 3x5!
-        // How can we fit 3x5 G, 1x5 I, and 3x5 O in 8 pixels (x=20..27)?
-        // x=20,21,22 = G (3px)
-        // x=23 = empty gap (1px)
-        // x=24 = I (1px)
-        // x=25 = empty gap (1px)
-        // x=26,27 = 2px... UNLESS 'G' is 2px wide? No, 'G' needs 3px. What if 'O' is 2px wide with 6 rows where middle is hollow? No, 2px wide can't have a hollow middle column.
-        // Wait: what if 'G' is at x=20..22 (3px), 'I' is at x=23 (1px - staggered 1px lower or same height? No, touches G).
-        // What if we shift 'I' and 'O' or use a 2px-wide 'G'? Let's check a 2x5 'G':
-        // ##
-        // #.
-        // ##
-        // ##
-        // No, 3x5 'G' + 1px 'I' + 3x5 'O' = 7px of ink! With 1px gap between G and I (x=23), I is at x=24, and O is at x=25..27 (3px)! Because I is only 1px wide at x=24 and O has a vertical bar at x=25, let's see: if I has top/bottom serifs or is 3px tall, it's distinct, OR even simpler:
-        // Put G at x=20..22 (3px), gap at x=23, I at x=24 (1px), gap at x=25, and O at x=26..27 (2px) vs G(3)+gap(1)+I(1)+O(3):
-        // Actually, let's look at why "Vertical Stack" option is also provided! In Horizontal mode, let's make G (3x5 at x=20..22), gap (x=23), I (1x5 at x=24), gap (x=25), and O (2x5 at x=26..27 with notched corners so it looks round!).
-        drawBitmap(ctx, glyphG, 20, startY, color);
-        drawBitmap(ctx, glyphI, 24, startY, color);
-        // Rounded 2x5 'O' (6 rows tall so it clearly reads as a ring/oval 'O'!)
-        const ovalO = [
-          [1, 1],
-          [1, 1],
-          [1, 1],
-          [1, 1],
-          [1, 1]
-        ];
-        // Better yet: make O 3px wide at x=25..27 and I 1px wide at x=23 (touching neither if G is 2px? No, G=3px at 20..22, gap at 23, I=1px at 24, gap at 25, O=2px at 26..27). Let's draw a super clean 2x5 O at 26..27:
-        drawBitmap(ctx, ovalO, 26, startY, color);
-      } else {
-        // Stacked vertical "GIO" centered horizontally on the 8px wide chest (x = 22..25, 4px wide letters!)
-        // 'G' (4x3 at x=22..25, y=21..23)
-        const stackG = [
-          [1, 1, 1, 1],
-          [1, 0, 1, 1],
-          [1, 1, 1, 1]
-        ];
-        // 'I' (2x3 at x=23..24, y=25..27)
-        const stackI = [
-          [1, 1, 1, 1],
-          [0, 1, 1, 0],
-          [1, 1, 1, 1]
-        ];
-        // 'O' (4x3 at x=22..25, y=29..31)
-        const stackO = [
-          [1, 1, 1, 1],
-          [1, 0, 0, 1],
-          [1, 1, 1, 1]
-        ];
-        drawBitmap(ctx, stackG, 22, 21, color);
-        drawBitmap(ctx, stackI, 22, 25, color);
-        drawBitmap(ctx, stackO, 22, 29, color);
-      }
-    }
-
-    function drawBitmap(ctx, bitmap, startX, startY, color) {
-      for (let r = 0; r < bitmap.length; r++) {
-        for (let c = 0; c < bitmap[r].length; c++) {
-          if (bitmap[r][c]) {
-            setPixel(ctx, startX + c, startY + r, color);
-          }
-        }
-      }
-    }
-
-    /**
-     * Renders an enlarged 512x512 crisp pixel-art preview of the 64x64 skin with optional UV labels
-     */
-    function renderScaled2DPreview() {
-      const scale = 8; // 64 * 8 = 512
-      previewCtx.clearRect(0, 0, 512, 512);
-      previewCtx.imageSmoothingEnabled = false;
-      previewCtx.drawImage(nativeCanvas, 0, 0, 64, 64, 0, 0, 512, 512);
-
-      // Draw subtle 1-pixel grid lines
-      previewCtx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-      previewCtx.lineWidth = 1;
-      for (let i = 1; i < 64; i++) {
-        previewCtx.beginPath();
-        previewCtx.moveTo(i * scale, 0);
-        previewCtx.lineTo(i * scale, 512);
-        previewCtx.stroke();
-
-        previewCtx.beginPath();
-        previewCtx.moveTo(0, i * scale);
-        previewCtx.lineTo(512, i * scale);
-        previewCtx.stroke();
-      }
-
-      if (!skinState.showUvGuides) return;
-
-      // Draw UV Part Outlines & Labels
-      const regions = [
-        { label: 'HEAD', x: 0, y: 0, w: 32, h: 16, color: '#34d399' },
-        { label: 'R.LEG', x: 0, y: 16, w: 16, h: 16, color: '#38bdf8' },
-        { label: 'TORSO (GIO)', x: 16, y: 16, w: 24, h: 16, color: '#fbbf24' },
-        { label: 'R.ARM', x: 40, y: 16, w: 16, h: 16, color: '#a78bfa' },
-        { label: 'L.LEG', x: 16, y: 48, w: 16, h: 16, color: '#38bdf8' },
-        { label: 'L.ARM', x: 32, y: 48, w: 16, h: 16, color: '#a78bfa' }
-      ];
-
-      regions.forEach(reg => {
-        previewCtx.strokeStyle = reg.color;
-        previewCtx.lineWidth = 2;
-        previewCtx.strokeRect(reg.x * scale + 1, reg.y * scale + 1, reg.w * scale - 2, reg.h * scale - 2);
-
-        previewCtx.fillStyle = 'rgba(11, 14, 20, 0.78)';
-        previewCtx.fillRect(reg.x * scale + 2, reg.y * scale + 2, reg.label.length * 6.5 + 8, 15);
-
-        previewCtx.fillStyle = reg.color;
-        previewCtx.font = 'bold 10px "JetBrains Mono", monospace';
-        previewCtx.fillText(reg.label, reg.x * scale + 6, reg.y * scale + 13);
-      });
-    }
-
-    /**
-     * Triggers direct browser download of the exact 64x64 PNG file
-     */
-    function downloadSkinPNG() {
+  function save(list) {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(list));
+      return true;
+    } catch (e) {
+      // quota — drop oldest until it fits
       try {
-        const dataUrl = nativeCanvas.toDataURL('image/png');
-        const link = document.createElement('a');
-        link.download = 'gio-minecraft-skin.png';
-        link.href = dataUrl;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-
-        // Show confirmation toast
-        const banner = document.getElementById('toast-banner');
-        banner.classList.remove('hidden');
-      } catch (err) {
-        console.error('Failed to export skin PNG:', err);
-      }
-    }
-
-    // =========================================================================
-    // THREE.JS INTERACTIVE 3D MINECRAFT CHARACTER VIEWER
-    // =========================================================================
-    let scene, camera, renderer, characterGroup, skinTexture;
-    let leftArmMesh, rightArmMesh;
-    let isDragging = false;
-    let prevMouseX = 0;
-    let prevMouseY = 0;
-    let targetRotY = 0.35;
-    let targetRotX = 0.08;
-
-    function init3DViewer() {
-      const container = document.getElementById('three-container');
-      const width = container.clientWidth;
-      const height = container.clientHeight;
-
-      scene = new THREE.Scene();
-
-      camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
-      camera.position.set(0, 1.5, 38);
-
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      container.appendChild(renderer.domElement);
-
-      // Lighting
-      const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
-      scene.add(ambientLight);
-
-      const dirLight = new THREE.DirectionalLight(0xffffff, 0.35);
-      dirLight.position.set(15, 25, 20);
-      scene.add(dirLight);
-
-      // Create Three.js CanvasTexture from our exact 64x64 native canvas
-      skinTexture = new THREE.CanvasTexture(nativeCanvas);
-      skinTexture.magFilter = THREE.NearestFilter;
-      skinTexture.minFilter = THREE.NearestFilter;
-      skinTexture.needsUpdate = true;
-
-      characterGroup = new THREE.Group();
-      scene.add(characterGroup);
-
-      buildCharacterMeshes();
-
-      // Subtle floor shadow disc
-      const shadowGeo = new THREE.CircleGeometry(7.5, 32);
-      const shadowMat = new THREE.MeshBasicMaterial({
-        color: 0x000000,
-        transparent: true,
-        opacity: 0.35
-      });
-      const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-      shadowMesh.rotation.x = -Math.PI / 2;
-      shadowMesh.position.y = -15.2;
-      characterGroup.add(shadowMesh);
-
-      // Mouse & Touch Orbit Controls
-      const domElem = renderer.domElement;
-
-      domElem.addEventListener('mousedown', (e) => {
-        isDragging = true;
-        prevMouseX = e.clientX;
-        prevMouseY = e.clientY;
-      });
-
-      window.addEventListener('mousemove', (e) => {
-        if (!isDragging) return;
-        const dx = e.clientX - prevMouseX;
-        const dy = e.clientY - prevMouseY;
-        targetRotY += dx * 0.012;
-        targetRotX = Math.max(-0.5, Math.min(0.6, targetRotX + dy * 0.008));
-        prevMouseX = e.clientX;
-        prevMouseY = e.clientY;
-      });
-
-      window.addEventListener('mouseup', () => {
-        isDragging = false;
-      });
-
-      domElem.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 1) {
-          isDragging = true;
-          prevMouseX = e.touches[0].clientX;
-          prevMouseY = e.touches[0].clientY;
+        while (list.length > 1) {
+          list.pop();
+          try {
+            localStorage.setItem(STORE_KEY, JSON.stringify(list));
+            return true;
+          } catch (_) {}
         }
-      }, { passive: true });
-
-      domElem.addEventListener('touchmove', (e) => {
-        if (!isDragging || e.touches.length !== 1) return;
-        const dx = e.touches[0].clientX - prevMouseX;
-        const dy = e.touches[0].clientY - prevMouseY;
-        targetRotY += dx * 0.014;
-        targetRotX = Math.max(-0.5, Math.min(0.6, targetRotX + dy * 0.009));
-        prevMouseX = e.touches[0].clientX;
-        prevMouseY = e.touches[0].clientY;
-      }, { passive: true });
-
-      domElem.addEventListener('touchend', () => {
-        isDragging = false;
-      });
-
-      window.addEventListener('resize', () => {
-        if (!container) return;
-        const w = container.clientWidth;
-        const h = container.clientHeight;
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
-      });
+      } catch (_) {}
+      return false;
     }
+  }
 
-    /**
-     * Maps exact Minecraft 64x64 UV pixel coordinates onto a Three.js BoxGeometry
-     * BoxGeometry face order: +X (Left in skin), -X (Right in skin), +Y (Top), -Y (Bottom), +Z (Front), -Z (Back)
-     */
-    function createMinecraftBox(width, height, depth, uvMap) {
-      const geo = new THREE.BoxGeometry(width, height, depth);
-      const uvAttr = geo.attributes.uv;
+  function esc(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
 
-      // Helper converts [x1, y1, x2, y2] in 64x64 top-left pixel space to Three.js UV space
-      const setFaceUV = (faceIndex, rect) => {
-        const [x1, y1, x2, y2] = rect;
-        const u1 = x1 / 64;
-        const u2 = x2 / 64;
-        const v1 = 1 - y1 / 64;
-        const v2 = 1 - y2 / 64;
+  function fmtSize(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  }
 
-        const offset = faceIndex * 4;
-        // Three.js BoxGeometry vertex order per face: top-left, top-right, bottom-left, bottom-right
-        uvAttr.setXY(offset + 0, u1, v1);
-        uvAttr.setXY(offset + 1, u2, v1);
-        uvAttr.setXY(offset + 2, u1, v2);
-        uvAttr.setXY(offset + 3, u2, v2);
-      };
-
-      setFaceUV(0, uvMap.left);   // +X (Character's left side)
-      setFaceUV(1, uvMap.right);  // -X (Character's right side)
-      setFaceUV(2, uvMap.top);    // +Y
-      setFaceUV(3, uvMap.bottom); // -Y
-      setFaceUV(4, uvMap.front);  // +Z
-      setFaceUV(5, uvMap.back);   // -Z
-
-      uvAttr.needsUpdate = true;
-
-      const mat = new THREE.MeshLambertMaterial({
-        map: skinTexture,
-        transparent: false
-      });
-
-      return new THREE.Mesh(geo, mat);
+  function render() {
+    const list = load();
+    if (!list.length) {
+      feed.innerHTML = '<div class="empty">No scripts yet. Tap + Post script (password required).</div>';
+      return;
     }
+    // Only show metadata + short preview in the DOM — full HTML stays in memory/storage, not all iframes
+    feed.innerHTML = list.map(function (item, idx) {
+      const snippet = String(item.html || '').slice(0, PREVIEW_CHARS).replace(/\s+/g, ' ');
+      const size = fmtSize(new Blob([item.html || '']).size);
+      const when = item.at ? new Date(item.at).toLocaleString() : '';
+      return (
+        '<article class="card" data-idx="' + idx + '">' +
+          '<div class="card-top">' +
+            '<div class="name">' + esc(item.name || 'Untitled') + '</div>' +
+            '<div class="meta">' + esc(size) + '</div>' +
+          '</div>' +
+          '<div class="meta" style="margin-bottom:6px">' + esc(when) + '</div>' +
+          '<div class="preview">' + esc(snippet) + (String(item.html || '').length > PREVIEW_CHARS ? '…' : '') + '</div>' +
+          '<div class="actions">' +
+            '<button type="button" class="secondary btn-copy">Copy</button>' +
+            '<button type="button" class="play btn-play">Play</button>' +
+          '</div>' +
+        '</article>'
+      );
+    }).join('');
+  }
 
-    /**
-     * Builds or rebuilds the 3D Minecraft character parts (supports Classic 4px and Slim 3px arms)
-     */
-    function buildCharacterMeshes() {
-      // Remove existing body parts (keep floor shadow if present)
-      const toRemove = characterGroup.children.filter(c => c.geometry && c.geometry.type === 'BoxGeometry');
-      toRemove.forEach(mesh => characterGroup.remove(mesh));
+  feed.addEventListener('click', function (e) {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const card = e.target.closest('.card');
+    if (!card) return;
+    const idx = parseInt(card.getAttribute('data-idx'), 10);
+    const list = load();
+    const item = list[idx];
+    if (!item) return;
 
-      const armW = skinState.arms === 'slim' ? 3 : 4;
-
-      // 1. Head (8x8x8) centered at y = 8
-      const headMesh = createMinecraftBox(8, 8, 8, {
-        right:  [0, 8, 8, 16],
-        front:  [8, 8, 16, 16],
-        left:   [16, 8, 24, 16],
-        back:   [24, 8, 32, 16],
-        top:    [8, 0, 16, 8],
-        bottom: [16, 0, 24, 8]
-      });
-      headMesh.position.set(0, 8, 0);
-      characterGroup.add(headMesh);
-
-      // 2. Torso (8x12x4) centered at y = -2
-      const torsoMesh = createMinecraftBox(8, 12, 4, {
-        right:  [16, 20, 20, 32],
-        front:  [20, 20, 28, 32],
-        left:   [28, 20, 32, 32],
-        back:   [32, 20, 40, 32],
-        top:    [20, 16, 28, 20],
-        bottom: [28, 16, 36, 20]
-      });
-      torsoMesh.position.set(0, -2, 0);
-      characterGroup.add(torsoMesh);
-
-      // 3. Right Arm (armW x 12 x 4)
-      rightArmMesh = createMinecraftBox(armW, 12, 4, {
-        right:  [40, 20, 44, 32],
-        front:  [44, 20, 44 + armW, 32],
-        left:   [44 + armW, 20, 48 + armW, 32],
-        back:   [48 + armW, 20, 48 + armW * 2, 32],
-        top:    [44, 16, 44 + armW, 20],
-        bottom: [44 + armW, 16, 44 + armW * 2, 20]
-      });
-      rightArmMesh.position.set(-(4 + armW / 2), -2, 0);
-      characterGroup.add(rightArmMesh);
-
-      // 4. Left Arm (armW x 12 x 4)
-      leftArmMesh = createMinecraftBox(armW, 12, 4, {
-        right:  [32, 52, 36, 64],
-        front:  [36, 52, 36 + armW, 64],
-        left:   [36 + armW, 52, 40 + armW, 64],
-        back:   [40 + armW, 52, 40 + armW * 2, 64],
-        top:    [36, 48, 36 + armW, 52],
-        bottom: [36 + armW, 48, 36 + armW * 2, 52]
-      });
-      leftArmMesh.position.set(4 + armW / 2, -2, 0);
-      characterGroup.add(leftArmMesh);
-
-      // 5. Right Leg (4x12x4)
-      const rightLegMesh = createMinecraftBox(4, 12, 4, {
-        right:  [0, 20, 4, 32],
-        front:  [4, 20, 8, 32],
-        left:   [8, 20, 12, 32],
-        back:   [12, 20, 16, 32],
-        top:    [4, 16, 8, 20],
-        bottom: [8, 16, 12, 20]
-      });
-      rightLegMesh.position.set(-2, -14, 0);
-      characterGroup.add(rightLegMesh);
-
-      // 6. Left Leg (4x12x4)
-      const leftLegMesh = createMinecraftBox(4, 12, 4, {
-        right:  [16, 52, 20, 64],
-        front:  [20, 52, 24, 64],
-        left:   [24, 52, 28, 64],
-        back:   [28, 52, 32, 64],
-        top:    [20, 48, 24, 52],
-        bottom: [24, 48, 28, 52]
-      });
-      leftLegMesh.position.set(2, -14, 0);
-      characterGroup.add(leftLegMesh);
-    }
-
-    function update3DTexture() {
-      if (skinTexture) {
-        skinTexture.needsUpdate = true;
+    if (btn.classList.contains('btn-copy')) {
+      const text = item.html || '';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          btn.textContent = 'Copied';
+          setTimeout(function () { btn.textContent = 'Copy'; }, 1200);
+        }).catch(function () { fallbackCopy(text, btn); });
+      } else {
+        fallbackCopy(text, btn);
       }
     }
 
-    function animate() {
-      requestAnimationFrame(animate);
-      if (characterGroup) {
-        if (skinState.autoSpin && !isDragging) {
-          targetRotY += 0.008;
-        }
-        characterGroup.rotation.y += (targetRotY - characterGroup.rotation.y) * 0.1;
-        characterGroup.rotation.x += (targetRotX - characterGroup.rotation.x) * 0.1;
-
-        // Subtle idle breathing arm sway
-        const t = performance.now() * 0.002;
-        if (rightArmMesh && leftArmMesh) {
-          rightArmMesh.rotation.x = Math.sin(t) * 0.04;
-          leftArmMesh.rotation.x = -Math.sin(t) * 0.04;
-        }
-      }
-      if (renderer && scene && camera) {
-        renderer.render(scene, camera);
-      }
+    if (btn.classList.contains('btn-play')) {
+      openPlay(item.name || 'Preview', item.html || '');
     }
+  });
 
-    // =========================================================================
-    // UI EVENT BINDINGS
-    // =========================================================================
-    function bindUIEvents() {
-      // Download buttons
-      document.getElementById('header-download-btn').addEventListener('click', downloadSkinPNG);
-      document.getElementById('main-download-btn').addEventListener('click', downloadSkinPNG);
-
-      // Toast close
-      document.getElementById('toast-close').addEventListener('click', () => {
-        document.getElementById('toast-banner').classList.add('hidden');
-      });
-
-      // UV Guides toggle
-      document.getElementById('toggle-uv-guides').addEventListener('change', (e) => {
-        skinState.showUvGuides = e.target.checked;
-        renderScaled2DPreview();
-      });
-
-      // Layout buttons (Horizontal vs Stacked)
-      document.querySelectorAll('.layout-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          skinState.layout = btn.dataset.layout;
-          document.querySelectorAll('.layout-btn').forEach(b => {
-            const active = b.dataset.layout === skinState.layout;
-            b.className = active
-              ? 'layout-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition cursor-pointer'
-              : 'layout-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 transition cursor-pointer';
-          });
-          generateSkinTexture();
-        });
-      });
-
-      // Arm Model buttons (Classic vs Slim)
-      document.querySelectorAll('.arms-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          skinState.arms = btn.dataset.arms;
-          document.querySelectorAll('.arms-btn').forEach(b => {
-            const active = b.dataset.arms === skinState.arms;
-            b.className = active
-              ? 'arms-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition cursor-pointer'
-              : 'arms-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 transition cursor-pointer';
-          });
-          document.getElementById('model-badge').textContent =
-            skinState.arms === 'slim' ? 'Slim (3px)' : 'Classic (4px)';
-          buildCharacterMeshes();
-          generateSkinTexture();
-        });
-      });
-
-      // Text Color presets & picker
-      const colorPicker = document.getElementById('text-color-picker');
-      colorPicker.addEventListener('input', (e) => {
-        skinState.textColor = e.target.value;
-        generateSkinTexture();
-      });
-
-      document.querySelectorAll('.color-preset').forEach(btn => {
-        btn.addEventListener('click', () => {
-          skinState.textColor = btn.dataset.textcolor;
-          colorPicker.value = skinState.textColor;
-          generateSkinTexture();
-        });
-      });
-
-      // Subtle black shading toggle
-      document.getElementById('suit-shade-toggle').addEventListener('change', (e) => {
-        skinState.subtleShading = e.target.checked;
-        generateSkinTexture();
-      });
-
-      // Reset to defaults
-      document.getElementById('reset-defaults-btn').addEventListener('click', () => {
-        skinState.layout = 'horizontal';
-        skinState.arms = 'classic';
-        skinState.textColor = '#ffffff';
-        skinState.subtleShading = false;
-        colorPicker.value = '#ffffff';
-        document.getElementById('suit-shade-toggle').checked = false;
-        document.getElementById('model-badge').textContent = 'Classic (4px)';
-
-        document.querySelectorAll('.layout-btn').forEach(b => {
-          const active = b.dataset.layout === 'horizontal';
-          b.className = active
-            ? 'layout-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition cursor-pointer'
-            : 'layout-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 transition cursor-pointer';
-        });
-
-        document.querySelectorAll('.arms-btn').forEach(b => {
-          const active = b.dataset.arms === 'classic';
-          b.className = active
-            ? 'arms-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition cursor-pointer'
-            : 'arms-btn px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 transition cursor-pointer';
-        });
-
-        buildCharacterMeshes();
-        generateSkinTexture();
-      });
-
-      // 3D Spin & Reset Camera buttons
-      const spinBtn = document.getElementById('toggle-spin-btn');
-      spinBtn.addEventListener('click', () => {
-        skinState.autoSpin = !skinState.autoSpin;
-        spinBtn.textContent = skinState.autoSpin ? 'Pause Spin' : 'Resume Spin';
-      });
-
-      document.getElementById('reset-cam-btn').addEventListener('click', () => {
-        skinState.autoSpin = false;
-        spinBtn.textContent = 'Resume Spin';
-        targetRotY = 0;
-        targetRotX = 0.05;
-      });
+  function fallbackCopy(text, btn) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1200);
+    } catch (_) {
+      alert('Copy failed — select the script manually.');
     }
+  }
 
-    // Initialize everything on window load
-    window.onload = function () {
-      bindUIEvents();
-      generateSkinTexture();
-      init3DViewer();
-      animate();
-    };
-  </script>
+  function openPlay(name, html) {
+    playTitle.textContent = name || 'Preview';
+    playOverlay.classList.add('open');
+    // Use srcdoc for small/medium; blob URL for very large to avoid main-thread freeze
+    try {
+      playFrame.removeAttribute('src');
+      if ((html || '').length > 400000) {
+        const blob = new Blob([html], { type: 'text/html' });
+        const url = URL.createObjectURL(blob);
+        playFrame.onload = function () {
+          setTimeout(function () { try { URL.revokeObjectURL(url); } catch (_) {} }, 5000);
+        };
+        playFrame.src = url;
+      } else {
+        playFrame.srcdoc = html || '<p style="color:#fff;font-family:sans-serif;padding:16px">Empty</p>';
+      }
+    } catch (err) {
+      playFrame.srcdoc = '<p style="color:#fff;padding:16px">Could not load preview.</p>';
+    }
+  }
+
+  function closePlay() {
+    playOverlay.classList.remove('open');
+    try {
+      playFrame.srcdoc = '';
+      playFrame.removeAttribute('src');
+    } catch (_) {}
+  }
+
+  document.getElementById('playClose').onclick = closePlay;
+
+  fab.onclick = function () {
+    passErr.textContent = '';
+    passInput.value = '';
+    passOverlay.classList.add('open');
+    setTimeout(function () { passInput.focus(); }, 50);
+  };
+
+  document.getElementById('passCancel').onclick = function () {
+    passOverlay.classList.remove('open');
+  };
+
+  function tryPass() {
+    if (passInput.value === PASSWORD) {
+      passOverlay.classList.remove('open');
+      formErr.textContent = '';
+      formOk.textContent = '';
+      postName.value = '';
+      postHtml.value = '';
+      formOverlay.classList.add('open');
+      setTimeout(function () { postName.focus(); }, 50);
+    } else {
+      passErr.textContent = 'Wrong password.';
+    }
+  }
+  document.getElementById('passGo').onclick = tryPass;
+  passInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') tryPass();
+  });
+
+  document.getElementById('formCancel').onclick = function () {
+    formOverlay.classList.remove('open');
+  };
+
+  document.getElementById('formSend').onclick = function () {
+    formErr.textContent = '';
+    formOk.textContent = '';
+    const name = postName.value.trim();
+    const htmlCode = postHtml.value;
+    if (!name) {
+      formErr.textContent = 'Enter a name.';
+      return;
+    }
+    if (!htmlCode || !htmlCode.trim()) {
+      formErr.textContent = 'Paste an HTML script.';
+      return;
+    }
+    if (htmlCode.length > MAX_HTML_CHARS) {
+      formErr.textContent = 'Script is too large (max ~2.5MB text).';
+      return;
+    }
+    const list = load();
+    list.unshift({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      name: name.slice(0, 80),
+      html: htmlCode,
+      at: Date.now()
+    });
+    // Keep wall usable — hard cap count
+    if (list.length > 40) list.length = 40;
+    if (!save(list)) {
+      formErr.textContent = 'Storage full on this device. Delete older posts or use a smaller script.';
+      return;
+    }
+    formOk.textContent = 'Posted.';
+    render();
+    setTimeout(function () {
+      formOverlay.classList.remove('open');
+    }, 500);
+  };
+
+  // Close overlays on backdrop tap
+  [passOverlay, formOverlay].forEach(function (el) {
+    el.addEventListener('click', function (e) {
+      if (e.target === el) el.classList.remove('open');
+    });
+  });
+
+  render();
+})();
+</script>
 </body>
 </html>
