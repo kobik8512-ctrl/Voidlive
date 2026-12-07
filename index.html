@@ -1110,82 +1110,143 @@ function enterApp(u){
 }
 
 function wire(){
-  initFirebase(); initSF(); applyTheme(); fillLearn(); fillLive(); fillLB();
+  initFirebase();
+  initSF();
+  applyTheme();
+  fillLearn();
+  fillLive();
+  fillLB();
 
-  // Google redirect must be handled BEFORE restoring guest, or guest overwrites login
-  let pendingGoogle = false;
-  try { pendingGoogle = sessionStorage.getItem("kl_google_pending")==="1"; } catch(e){}
-  if(fbAuth){
-    try{fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)}catch(e){}
-    fbAuth.getRedirectResult().then(function(res){
-      try { sessionStorage.removeItem("kl_google_pending"); } catch(e){}
-      if(res && res.user){
-        try { localStorage.removeItem("kl2_user"); } catch(e){}
-        enterApp({
-          uid: res.user.uid,
-          name: res.user.displayName || (res.user.email||"Player").split("@")[0],
-          email: res.user.email || "",
-          guest: false
-        });
-        toast("Signed in as "+(res.user.email||res.user.displayName||"Google"));
-      } else if(pendingGoogle){
-        $("auth-status").textContent="Google sign-in did not finish. Try again, or check Firebase Authorized domains.";
-      }
-    }).catch(function(err){
-      try { sessionStorage.removeItem("kl_google_pending"); } catch(e){}
-      console.error(err);
-      $("auth-status").textContent=(err && err.message) || "Google sign-in error";
+  // ---- Google / Firebase auth (robust) ----
+  // IMPORTANT: getRedirectResult must run once on load.
+  // Do NOT treat empty result as failure — only real Firebase errors.
+  let authResolved = false;
+  function finishGoogleUser(fu, source){
+    if(!fu || authResolved) return;
+    authResolved = true;
+    try {
+      sessionStorage.removeItem("kl_google_pending");
+      localStorage.removeItem("kl2_user");
+    } catch(e){}
+    enterApp({
+      uid: fu.uid,
+      name: fu.displayName || (fu.email || "Player").split("@")[0],
+      email: fu.email || "",
+      guest: false
     });
-    fbAuth.onAuthStateChanged(function(fu){
-      if(fu){
-        try { localStorage.removeItem("kl2_user"); } catch(e){}
-        enterApp({
-          uid: fu.uid,
-          name: fu.displayName || (fu.email||"Player").split("@")[0],
-          email: fu.email || "",
-          guest: false
-        });
-      }
-    });
+    try { toast("Signed in"); } catch(e){}
+    console.log("[auth] signed in via", source, fu.email);
   }
-  // Only restore guest if NOT returning from Google and no Firebase user yet
-  setTimeout(function(){
-    if(user && !user.guest) return; // already signed in via Google
-    if(fbAuth && fbAuth.currentUser) return;
-    const saved=loadLocal();
-    if(saved && saved.guest && !pendingGoogle) enterApp(saved);
-  }, 600);
 
-  $("btn-google").onclick=()=>{
-    $("auth-status").textContent="Opening Google…";
-    if(!initFirebase()||!fbAuth){
-      $("auth-status").textContent="Firebase not ready — use Guest, or add this site to Firebase Authorized domains";
+  if(fbAuth){
+    try { fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch(e){}
+
+    // 1) Redirect result (mobile Google return)
+    fbAuth.getRedirectResult()
+      .then(function(res){
+        if(res && res.user){
+          finishGoogleUser(res.user, "redirectResult");
+          return;
+        }
+        // Empty result is normal on normal page loads — not an error
+        try { sessionStorage.removeItem("kl_google_pending"); } catch(e){}
+      })
+      .catch(function(err){
+        console.error("[auth] redirectResult error", err);
+        var code = (err && err.code) || "";
+        var msg = (err && err.message) || "Sign-in error";
+        // Only show real errors
+        if(code === "auth/account-exists-with-different-credential"){
+          $("auth-status").textContent = "Account exists with another sign-in method.";
+        } else if(code === "auth/web-storage-unsupported"){
+          $("auth-status").textContent = "Browser blocked login storage. Turn off private mode / strict tracking, or try another browser.";
+        } else if(code === "auth/operation-not-allowed"){
+          $("auth-status").textContent = "Google provider is disabled in Firebase console.";
+        } else if(code === "auth/unauthorized-domain"){
+          $("auth-status").textContent = "Domain not authorized in Firebase: " + location.hostname;
+        } else if(code && code !== "auth/popup-closed-by-user"){
+          $("auth-status").textContent = msg;
+        }
+        try { sessionStorage.removeItem("kl_google_pending"); } catch(e){}
+      });
+
+    // 2) Auth state (also covers redirect + persistence)
+    fbAuth.onAuthStateChanged(function(fu){
+      if(fu) finishGoogleUser(fu, "onAuthStateChanged");
+    });
+
+    // 3) If already logged in (persistence)
+    if(fbAuth.currentUser) finishGoogleUser(fbAuth.currentUser, "currentUser");
+  }
+
+  // Guest restore only if no Google user after a short wait
+  setTimeout(function(){
+    if(authResolved || (user && !user.guest)) return;
+    if(fbAuth && fbAuth.currentUser){
+      finishGoogleUser(fbAuth.currentUser, "delayedCurrentUser");
       return;
     }
-    // Clear guest so it cannot overwrite Google session after redirect
+    try {
+      var saved = loadLocal();
+      if(saved && saved.guest) enterApp(saved);
+    } catch(e){}
+  }, 800);
+
+  $("btn-google").onclick = function(){
+    $("auth-status").textContent = "Opening Google…";
+    if(!initFirebase() || !fbAuth){
+      $("auth-status").textContent = "Firebase not ready.";
+      return;
+    }
     try {
       localStorage.removeItem("kl2_user");
-      sessionStorage.setItem("kl_google_pending","1");
+      sessionStorage.setItem("kl_google_pending", "1");
     } catch(e){}
     user = null;
-    const provider=new firebase.auth.GoogleAuthProvider();
-    provider.addScope("email");
+    authResolved = false;
+
+    var provider = new firebase.auth.GoogleAuthProvider();
     provider.addScope("profile");
-    provider.setCustomParameters({prompt:"select_account"});
-    // Mobile: always redirect. Desktop: popup then redirect fallback.
-    const ua=navigator.userAgent||"";
-    const useRedirect=true; // redirect is more reliable on phones
-    if(useRedirect){
-      fbAuth.signInWithRedirect(provider).catch(function(err){
-        try { sessionStorage.removeItem("kl_google_pending"); } catch(e){}
-        $("auth-status").textContent=(err&&err.message)||"Google redirect failed. Add ux-henna.vercel.app in Firebase Authorized domains.";
+    provider.addScope("email");
+    provider.setCustomParameters({ prompt: "select_account" });
+
+    // Prefer POPUP first (keeps session on same page — more reliable when redirect drops the result)
+    // If popup blocked → fall back to redirect
+    fbAuth.signInWithPopup(provider)
+      .then(function(res){
+        if(res && res.user) finishGoogleUser(res.user, "popup");
+      })
+      .catch(function(err){
+        var code = (err && err.code) || "";
+        var msg = (err && err.message) || "";
+        console.error("[auth] popup", code, msg);
+        if(code === "auth/popup-blocked" || code === "auth/popup-closed-by-user" || /popup|blocked/i.test(msg+code)){
+          $("auth-status").textContent = "Popup blocked — switching to redirect…";
+          fbAuth.signInWithRedirect(provider).catch(function(e2){
+            $("auth-status").textContent = (e2 && e2.message) || "Redirect failed.";
+            console.error("[auth] redirect start", e2);
+          });
+        } else if(code === "auth/unauthorized-domain"){
+          $("auth-status").textContent = "Add this domain in Firebase Authorized domains: " + location.hostname;
+        } else if(code === "auth/operation-not-allowed"){
+          $("auth-status").textContent = "Enable Google in Firebase → Authentication → Sign-in method.";
+        } else if(code === "auth/web-storage-unsupported"){
+          $("auth-status").textContent = "Storage blocked. Disable private mode and try Chrome.";
+        } else {
+          // Last resort: redirect
+          $("auth-status").textContent = "Trying redirect login…";
+          fbAuth.signInWithRedirect(provider).catch(function(e2){
+            $("auth-status").textContent = msg || (e2 && e2.message) || "Google sign-in failed";
+          });
+        }
       });
-    }
   };
-  $("btn-guest").onclick=()=>{
-    const name=GUEST_NAMES[Math.floor(Math.random()*GUEST_NAMES.length)]+Math.floor(Math.random()*90);
-    enterApp({uid:"guest_"+Math.random().toString(36).slice(2,8),name,email:"",guest:true});
+
+  $("btn-guest").onclick = function(){
+    var name = GUEST_NAMES[Math.floor(Math.random()*GUEST_NAMES.length)] + Math.floor(Math.random()*90);
+    enterApp({uid:"guest_"+Math.random().toString(36).slice(2,8), name:name, email:"", guest:true});
   };
+
   $("btn-signout").onclick=()=>{
     user=null; try{localStorage.removeItem("kl2_user")}catch(e){}
     try{if(fbAuth) fbAuth.signOut()}catch(e){}
