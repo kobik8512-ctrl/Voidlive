@@ -102,7 +102,7 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
 .move-list .q-blunder{color:#ef4444;font-weight:800}
 .game-bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 2px;justify-content:center}
 .game-bar button{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 12px;font-weight:600;font-size:.8rem}
-#sf-assist{display:none;background:linear-gradient(135deg,#7f1d1d,#450a0a);border:1px solid #f87171;color:#fecaca;font-weight:800}
+#sf-assist{display:none;align-items:center;padding:6px 10px;border-radius:10px;background:linear-gradient(135deg,#7f1d1d,#450a0a);border:1px solid #f87171;color:#fecaca;font-weight:800;font-size:.8rem}
 #sf-assist.show{display:inline-flex}
 .sf-banner{display:none;background:linear-gradient(90deg,#14532d,#0f172a);border:1px solid #22c55e;border-radius:12px;padding:10px;margin:6px 0;text-align:center}
 .sf-banner.on{display:block}
@@ -217,8 +217,14 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
 </div>
 
 <div id="rooms" class="screen">
-  <div class="topbar"><button data-go="play" style="padding:6px 8px;color:var(--muted)">←</button><div class="logo">Public rooms</div><div class="spacer"></div><button class="pill" id="rooms-refresh">Refresh</button></div>
-  <div class="scroll" id="rooms-list"><p class="empty" style="text-align:center;color:var(--muted);padding:24px">No open rooms yet — create one from Play.</p></div>
+  <div class="topbar">
+    <button data-go="play" style="padding:6px 8px;color:var(--muted)">←</button>
+    <div class="logo">Public</div>
+    <div class="spacer"></div>
+    <button class="pill" id="rooms-create" style="background:var(--accent);color:#fff;border:none">+ Create</button>
+    <button class="pill" id="rooms-refresh">↻</button>
+  </div>
+  <div class="scroll" id="rooms-list"><p class="empty" style="text-align:center;color:var(--muted);padding:24px">No rooms yet — tap + Create</p></div>
 </div>
 
 <div id="game-screen" class="screen">
@@ -226,7 +232,7 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
     <button id="game-back" style="padding:6px 8px;color:var(--muted)">←</button>
     <div class="logo" id="game-mode-label">Game</div>
     <div class="spacer"></div>
-    <button id="sf-assist" title="Best move (private)">SF</button>
+    <button id="sf-assist" title="Best move">Best</button>
     <div class="pill" id="game-tc-pill">3+0</div>
   </div>
   <div class="board-wrap">
@@ -307,8 +313,8 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
       <p id="prof-email" style="color:var(--muted);font-size:.85rem"></p>
     </div>
     <div class="grid3">
-      <div class="stat"><b id="prof-blitz">1200</b><span>Blitz</span></div>
       <div class="stat"><b id="prof-mat">100</b><span>Materials</span></div>
+      <div class="stat"><b id="prof-blitz">1200</b><span>Rating</span></div>
       <div class="stat"><b id="prof-title-stat">—</b><span>Title</span></div>
     </div>
     <div class="sec">Display name</div>
@@ -347,9 +353,8 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
   <button class="btn btn-ghost" id="join-close">Cancel</button>
 </div></div>
 <div class="overlay" id="unlock-overlay"><div class="box">
-  <h2>Champion unlock</h2>
-  <p style="color:var(--muted);font-size:.9rem;margin-bottom:12px">Enter the unlock password to claim GM status and champion materials on this account.</p>
-  <input class="field" id="unlock-input" type="password" placeholder="Password" style="text-align:center;font-weight:700"/>
+  <h2>Unlock</h2>
+  <input class="field" id="unlock-input" type="password" placeholder="Password" style="text-align:center;font-weight:700;margin-top:8px"/>
   <p id="unlock-err" style="color:#f87171;font-size:.85rem;min-height:1.2em;margin:8px 0"></p>
   <button class="btn btn-primary" id="unlock-go">Unlock</button>
   <button class="btn btn-ghost" id="unlock-close">Cancel</button>
@@ -632,6 +637,7 @@ function startGame(cfg){
     aiLevel:cfg.aiLevel||aiLevel, tc:cfg.tc||selectedTc,
     clocks:{w:tc.unlim?Infinity:tc.base,b:tc.unlim?Infinity:tc.base},
     inc:tc.inc, unlim:tc.unlim, turnStarted:Date.now(),
+    roomId:cfg.roomId||null, online:!!cfg.online, watch:!!cfg.watch,
     sel:null, legal:[], last:null, history:[], quals:[],
     over:false, stake:cfg.stake||0,
     oppName:cfg.oppName||"Opponent", oppRating:cfg.oppRating||1200,
@@ -646,7 +652,8 @@ function startGame(cfg){
   $("you-name").innerHTML=yt+`<b>${user.name}</b> · ${ratings.blitz}`;
   $("move-list").textContent="";
   $("sf-banner").classList.remove("on");
-  $("sf-assist").classList.toggle("show", isOwnerAccount(user));
+  $("sf-assist").classList.toggle("show", !!(user && isOwnerAccount(user)));
+  if(user && isOwnerAccount(user)) $("sf-assist").style.display="inline-flex";
   show("game-screen");
   updateMats(); updateClocks(); redraw();
   if(!game.unlim) startClock();
@@ -693,7 +700,8 @@ function redraw(){
 }
 function onSq(r,c){
   if(!game||game.over) return;
-  if(game.mode!=="local"&&game.state.turn!==game.humanColor) return;
+  if(game.watch||spectatorMode) return;
+  if(game.mode!=="local"&&game.mode!=="watch"&&game.state.turn!==game.humanColor) return;
   const p=game.state.board[r][c];
   if(game.sel){
     const mv=game.legal.find(m=>m.tr===r&&m.tc===c);
@@ -731,6 +739,7 @@ function qualityTag(state,move){
 }
 async function doMove(m){
   if(!game||game.over) return;
+  if(game.watch || spectatorMode){ toast("Spectating — view only"); return; }
   let move=Object.assign({},m);
   const piece=game.state.board[m.fr][m.fc];
   if(piece&&piece.toLowerCase()==="p"&&(m.tr===0||m.tr===7)&&!m.promo) move.promo=await pickPromo(isW(piece));
@@ -739,6 +748,8 @@ async function doMove(m){
   let san=approxSan(game.state,move);
   if(q.sym) san+=q.sym;
   game.history.push({san,cls:q.cls});
+  if(!game.moves) game.moves=[];
+  game.moves.push(san);
   game.state=applyMove(game.state,move);
   game.last=move; game.sel=null; game.sfHi=null;
   $("sf-banner").classList.remove("on");
@@ -746,9 +757,24 @@ async function doMove(m){
   if(q.sym==="!!") burst("Brilliant!!","#22c55e");
   if(q.sym==="#") burst("Checkmate!","#fbbf24");
   redraw(); updateClocks();
+  // Sync multiplayer
+  if(game.online && game.roomId){
+    try{ pushOnlineMove(move.fr,move.fc,move.tr,move.tc,move.promo||null); }catch(e){}
+  }
   const res=resultCheck();
-  if(res){endGame(res.result,res.reason);return}
-  if(game.mode!=="local"&&game.state.turn!==game.humanColor) setTimeout(doOpp,300+Math.random()*350);
+  if(res){
+    if(game.online && game.roomId && fbReady && fbDb){
+      try{
+        fbDb.ref("knightline/rooms/"+game.roomId).update({
+          status:"ended", endReason:res.reason, winnerUid: res.result==="win"?user.uid:(res.result==="loss"?null:"draw"),
+          fen:fenOf(game.state)
+        });
+      }catch(e){}
+    }
+    endGame(res.result,res.reason);return;
+  }
+  // Only AI responds in ai mode — never auto-move for online/private/public
+  if(game.mode==="ai" && game.state.turn!==game.humanColor) setTimeout(doOpp,300+Math.random()*350);
 }
 function approxSan(state,m){
   const p=state.board[m.fr][m.fc]; const cap=state.board[m.tr][m.tc]||m.special==="ep";
@@ -871,75 +897,277 @@ function cancelSeek(){
   show("play");
 }
 
-function createPrivateRoom(){
-  roomCode=Math.random().toString(36).slice(2,8).toUpperCase();
-  $("code-show").textContent=roomCode;
-  $("code-overlay").classList.add("on");
-  if(fbReady&&fbDb&&user){
-    fbDb.ref("knightline/rooms/"+roomCode).set({
-      host:user.name, hostUid:user.uid, rating:ratings.blitz, title:title||"",
-      tc:selectedTc, stake, public:false, at:Date.now(), status:"open"
-    });
-  }
-}
-function publishPublicRoom(){
-  roomCode=Math.random().toString(36).slice(2,8).toUpperCase();
-  if(fbReady&&fbDb&&user){
-    fbDb.ref("knightline/rooms/"+roomCode).set({
-      host:user.name, hostUid:user.uid, rating:ratings.blitz, title:title||"",
-      tc:selectedTc, stake, public:true, at:Date.now(), status:"open"
-    });
-    toast("Public room "+roomCode+" created");
-    loadPublicRooms();
-    show("rooms");
-  } else {
-    toast("Google sign-in required for public rooms");
-  }
-}
-function loadPublicRooms(){
-  const list=$("rooms-list");
-  if(!fbReady||!fbDb){ list.innerHTML="<p style='text-align:center;color:var(--muted);padding:20px'>Sign in to see public rooms</p>"; return; }
-  fbDb.ref("knightline/rooms").limitToLast(30).once("value").then(snap=>{
-    const val=snap.val()||{};
-    const rooms=Object.entries(val).filter(([,r])=>r.public&&r.status==="open").reverse();
-    if(!rooms.length){ list.innerHTML="<p style='text-align:center;color:var(--muted);padding:20px'>No public rooms open — create one!</p>"; return; }
-    list.innerHTML=rooms.map(([code,r])=>`
-      <div class="list-item">
-        <div class="ava">${(r.title||"P")}</div>
-        <div class="meta"><b>${r.host||"Host"}</b><span>${(r.tc||"").replace("|","+")} · stake ${r.stake||0} · ${r.rating||"?"} · code ${code}</span></div>
-        <button class="btn btn-primary" style="width:auto;padding:8px 12px;font-size:.8rem" data-join="${code}">Join</button>
-      </div>`).join("");
-    list.querySelectorAll("[data-join]").forEach(b=>{
-      b.onclick=()=>joinRoom(b.getAttribute("data-join"));
-    });
-  });
-}
-function joinRoom(code){
-  code=(code||"").toUpperCase().trim();
-  if(!code) return;
-  if(fbReady&&fbDb){
-    fbDb.ref("knightline/rooms/"+code).once("value").then(snap=>{
-      const r=snap.val();
-      if(!r||r.status!=="open"){toast("Room not found or closed");return}
-      fbDb.ref("knightline/rooms/"+code).update({status:"playing",guest:user.name});
-      startGame({mode:r.public?"public":"private",tc:r.tc||selectedTc,stake:r.stake||0,
-        oppName:r.host||"Host",oppRating:r.rating||1200,oppTitle:r.title||"",roomId:code});
-    });
-  } else {
-    toast("Online rooms need Google sign-in");
-  }
+
+let roomUnsub = null;
+let spectatorMode = false;
+
+function clearRoomListener(){
+  try{ if(roomUnsub){ roomUnsub(); roomUnsub=null; } }catch(e){}
 }
 
-/* ===== Puzzles (fixed) ===== */
-const PUZZLES=[
-  {fen:"6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", sol:["e1e8"], theme:"Back rank mate", rating:800},
-  {fen:"2r3k1/5ppp/8/8/8/8/5PPP/2R3K1 w - - 0 1", sol:["c1c8"], theme:"Back rank", rating:850},
-  {fen:"6k1/3q1ppp/8/8/8/8/3Q1PPP/6K1 w - - 0 1", sol:["d2d7"], theme:"Queen takes", rating:900},
-  {fen:"5k2/5ppp/8/8/8/8/4RPPP/6K1 w - - 0 1", sol:["e2e8"], theme:"Rook check", rating:750},
-  {fen:"3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", sol:["d1d8"], theme:"Trade up", rating:700},
-  {fen:"r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1N1 b KQkq - 0 1", sol:[], theme:"Scholar mate pattern", rating:1000, note:"Black is already mated ideas — try next"},
-];
-let pzIdx=0,pzState=null,pzSel=null,pzLegal=[],pzStep=0;
+
+function fenOf(state){
+  // Minimal FEN for sync (board + turn)
+  try{
+    var rows=[];
+    for(var r=0;r<8;r++){
+      var empty=0, line="";
+      for(var c=0;c<8;c++){
+        var p=state.board[r][c];
+        if(!p){ empty++; }
+        else { if(empty){ line+=empty; empty=0; } line+=p; }
+      }
+      if(empty) line+=empty;
+      rows.push(line);
+    }
+    return rows.join("/")+" "+state.turn+" - - 0 1";
+  }catch(e){ return null; }
+}
+function updateClocksFromTurn(){ try{ updateClocks(); }catch(e){} }
+
+function createPrivateRoom(){
+  if(!user){ toast("Sign in first"); return; }
+  if(!fbReady||!fbDb){ toast("Connection needed — sign in with Google"); return; }
+  roomCode = Math.random().toString(36).slice(2,8).toUpperCase();
+  $("code-show").textContent = roomCode;
+  $("code-overlay").classList.add("on");
+  fbDb.ref("knightline/rooms/"+roomCode).set({
+    host: user.name,
+    hostUid: user.uid,
+    guest: null,
+    guestUid: null,
+    rating: ratings.blitz,
+    title: title||"",
+    tc: selectedTc,
+    stake: stake,
+    public: false,
+    status: "open",
+    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    moves: [],
+    turn: "w",
+    at: Date.now()
+  }).then(function(){
+    toast("Room "+roomCode+" created");
+  }).catch(function(e){
+    toast("Could not create room");
+    console.error(e);
+  });
+}
+
+function publishPublicRoom(){
+  if(!user){ toast("Sign in first"); return; }
+  if(!fbReady||!fbDb){ toast("Sign in with Google for public rooms"); show("auth"); return; }
+  roomCode = Math.random().toString(36).slice(2,8).toUpperCase();
+  fbDb.ref("knightline/rooms/"+roomCode).set({
+    host: user.name,
+    hostUid: user.uid,
+    guest: null,
+    guestUid: null,
+    rating: ratings.blitz,
+    title: title||"",
+    tc: selectedTc,
+    stake: stake,
+    public: true,
+    status: "open",
+    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    moves: [],
+    turn: "w",
+    at: Date.now()
+  }).then(function(){
+    toast("Public room "+roomCode);
+    hostWaitForOpponent(roomCode, true);
+  }).catch(function(e){ toast("Create failed"); console.error(e); });
+}
+
+function hostWaitForOpponent(code, isPublic){
+  clearRoomListener();
+  show("seek");
+  $("seek-info").textContent = (isPublic?"Public":"Private")+" room "+code+" · waiting for opponent";
+  $("seek-wait").textContent = "Share code: "+code;
+  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
+    var r = snap.val();
+    if(!r) return;
+    if(r.status==="playing" && r.guestUid){
+      clearRoomListener();
+      startOnlineGame(code, r, true);
+    }
+  });
+}
+
+function joinRoom(code){
+  code = String(code||"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(!code){ toast("Enter a room code"); return; }
+  if(!user){ toast("Sign in first"); return; }
+  if(!fbReady||!fbDb){ toast("Sign in with Google to join rooms"); return; }
+  toast("Joining "+code+"…");
+  fbDb.ref("knightline/rooms/"+code).once("value").then(function(snap){
+    var r = snap.val();
+    if(!r){ toast("Room not found — check the code"); return; }
+    if(r.hostUid === user.uid){ toast("You are the host of this room"); return; }
+    if(r.status==="playing"){
+      // Already full — offer watch
+      startWatchGame(code, r);
+      return;
+    }
+    if(r.status!=="open"){ toast("Room is closed"); return; }
+    fbDb.ref("knightline/rooms/"+code).update({
+      guest: user.name,
+      guestUid: user.uid,
+      guestRating: ratings.blitz,
+      guestTitle: title||"",
+      status: "playing",
+      startedAt: Date.now()
+    }).then(function(){
+      return fbDb.ref("knightline/rooms/"+code).once("value");
+    }).then(function(s2){
+      startOnlineGame(code, s2.val(), false);
+    }).catch(function(e){
+      toast("Join failed");
+      console.error(e);
+    });
+  }).catch(function(e){
+    toast("Could not reach room");
+    console.error(e);
+  });
+}
+
+function startOnlineGame(code, room, asHost){
+  clearRoomListener();
+  spectatorMode = false;
+  var myColor = asHost ? "w" : "b";
+  var oppName = asHost ? (room.guest||"Opponent") : (room.host||"Host");
+  var oppRating = asHost ? (room.guestRating||1200) : (room.rating||1200);
+  var oppTitle = asHost ? (room.guestTitle||"") : (room.title||"");
+  startGame({
+    mode: room.public ? "public" : "private",
+    tc: room.tc || selectedTc,
+    stake: room.stake||0,
+    color: myColor,
+    oppName: oppName,
+    oppRating: oppRating,
+    oppTitle: oppTitle,
+    roomId: code,
+    online: true
+  });
+  // Live sync
+  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
+    var r = snap.val();
+    if(!r || !game) return;
+    if(r.status==="ended"){
+      if(!game.over) endGame(r.winnerUid===user.uid?"win":"loss", r.endReason||"Game over");
+      return;
+    }
+    if(r.fen && r.fen !== fenOf(game.state) && r.lastBy && r.lastBy !== user.uid){
+      // Apply opponent move by reloading fen
+      try{
+        game.state = parseFen(r.fen);
+        game.moves = r.moves || game.moves;
+        redraw();
+        updateClocksFromTurn();
+      }catch(e){ console.error(e); }
+    }
+  });
+}
+
+function startWatchGame(code, room){
+  clearRoomListener();
+  spectatorMode = true;
+  toast("Watching — view only");
+  startGame({
+    mode: "watch",
+    tc: room.tc || "3|0",
+    stake: 0,
+    color: "w",
+    oppName: (room.guest||"Black"),
+    oppRating: room.guestRating||1200,
+    roomId: code,
+    online: true,
+    watch: true,
+    hostName: room.host||"White"
+  });
+  // Override names for spectator
+  try{
+    $("opp-name").innerHTML = "<b>"+(room.host||"White")+"</b> vs <b>"+(room.guest||"Black")+"</b>";
+  }catch(e){}
+  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
+    var r = snap.val();
+    if(!r || !game) return;
+    if(r.fen){
+      try{ game.state = parseFen(r.fen); game.moves = r.moves||[]; redraw(); }catch(e){}
+    }
+    if(r.status==="ended"){
+      toast("Game ended: "+(r.endReason||""));
+    }
+  });
+}
+
+function pushOnlineMove(fr,fc,tr,tc,promo){
+  if(!game || !game.roomId || spectatorMode) return;
+  if(!fbReady||!fbDb||!user) return;
+  var fen = fenOf(game.state);
+  fbDb.ref("knightline/rooms/"+game.roomId).update({
+    fen: fen,
+    moves: game.moves || [],
+    turn: game.state.turn,
+    lastBy: user.uid,
+    lastMove: {fr:fr,fc:fc,tr:tr,tc:tc,promo:promo||null},
+    at: Date.now()
+  }).catch(function(e){ console.error(e); });
+}
+
+function loadPublicRooms(){
+  var list = $("rooms-list");
+  if(!fbReady||!fbDb){
+    list.innerHTML = "<p style='text-align:center;color:var(--muted);padding:20px'>Sign in with Google to see public rooms</p>";
+    return;
+  }
+  list.innerHTML = "<p style='text-align:center;color:var(--muted);padding:16px'>Loading…</p>";
+  fbDb.ref("knightline/rooms").limitToLast(40).once("value").then(function(snap){
+    var val = snap.val()||{};
+    var rooms = Object.entries(val).filter(function(e){
+      return e[1] && e[1].public;
+    }).sort(function(a,b){ return (b[1].at||0)-(a[1].at||0); });
+    if(!rooms.length){
+      list.innerHTML = "<p style='text-align:center;color:var(--muted);padding:20px'>No public rooms — tap + Create</p>";
+      return;
+    }
+    list.innerHTML = "";
+    rooms.forEach(function(entry){
+      var code = entry[0], r = entry[1];
+      var open = r.status==="open";
+      var playing = r.status==="playing";
+      var el = document.createElement("div");
+      el.className = "list-item";
+      var statusTxt = open ? "Waiting for opponent" : (playing ? "In game" : "Closed");
+      var btnLabel = open ? "Join" : (playing ? "Watch" : "—");
+      el.innerHTML = '<div class="ava">'+(r.title||"P")+'</div>'+
+        '<div class="meta"><b>'+(r.host||"Host")+(playing&&r.guest?(" vs "+r.guest):"")+'</b>'+
+        '<span>'+(r.tc||"3|0")+' · stake '+(r.stake||0)+' · '+statusTxt+' · '+code+'</span></div>'+
+        (open||playing ? '<button class="pill" data-act="'+(open?"join":"watch")+'" data-code="'+code+'" style="background:'+(open?"var(--accent)":"var(--card)")+';color:'+(open?"#fff":"var(--text)")+'">'+btnLabel+'</button>' : "");
+      list.appendChild(el);
+    });
+    list.querySelectorAll("[data-act]").forEach(function(b){
+      b.onclick = function(){
+        var code = b.getAttribute("data-code");
+        var act = b.getAttribute("data-act");
+        if(act==="join") joinRoom(code);
+        else {
+          fbDb.ref("knightline/rooms/"+code).once("value").then(function(s){
+            var r = s.val();
+            if(r) startWatchGame(code, r);
+            else toast("Room gone");
+          });
+        }
+      };
+    });
+  }).catch(function(e){
+    list.innerHTML = "<p style='text-align:center;color:var(--muted);padding:20px'>Could not load rooms</p>";
+    console.error(e);
+  });
+}
+
+
+
 function loadPuzzle(i){
   pzIdx=((i%PUZZLES.length)+PUZZLES.length)%PUZZLES.length;
   const pz=PUZZLES[pzIdx];
@@ -1424,18 +1652,19 @@ function wire(){
   $("btn-ai").onclick=()=>startGame({mode:"ai",tc:selectedTc,aiLevel,stake:0});
   $("btn-local").onclick=()=>startGame({mode:"local",tc:"0|0",color:"w",stake:0});
   $("btn-create-private").onclick=createPrivateRoom;
-  $("btn-public").onclick=()=>{publishPublicRoom()};
+  $("btn-public").onclick=()=>{ show("rooms"); loadPublicRooms(); };
   $("btn-join-code").onclick=()=>{$("join-input").value="";$("join-overlay").classList.add("on")};
   $("code-close").onclick=()=>$("code-overlay").classList.remove("on");
   $("code-start").onclick=()=>{
     $("code-overlay").classList.remove("on");
-    toast("Waiting in room "+roomCode);
-    // Host waits — for now start practice-like wait then note
-    startGame({mode:"private",tc:selectedTc,stake,oppName:"Waiting…",oppRating:ratings.blitz,roomId:roomCode});
+    if(!roomCode){ toast("Create a room first"); return; }
+    hostWaitForOpponent(roomCode, false);
   };
   $("join-close").onclick=()=>$("join-overlay").classList.remove("on");
-  $("join-go").onclick=()=>{const c=$("join-input").value;$("join-overlay").classList.remove("on");joinRoom(c)};
+  $("join-go").onclick=()=>{const c=$("join-input").value.trim();$("join-overlay").classList.remove("on");if(!c){toast("Enter a code");return;}joinRoom(c)};
   $("rooms-refresh").onclick=loadPublicRooms;
+  $("rooms-create").onclick=function(){ publishPublicRoom(); };
+  $("btn-public").onclick=function(){ show("rooms"); loadPublicRooms(); };
 
   $("btn-resign").onclick=()=>{if(game&&!game.over&&confirm("Resign?")) endGame("loss","Resignation")};
   $("btn-draw").onclick=()=>toast("Draw offer sent");
