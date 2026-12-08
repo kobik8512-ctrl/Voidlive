@@ -1225,7 +1225,7 @@ function startOnlineGame(code, room, asHost){
         if(r.lastMove) game.last = {fr:+r.lastMove.fr,fc:+r.lastMove.fc,tr:+r.lastMove.tr,tc:+r.lastMove.tc};
         game.sel = null;
         $("move-list").innerHTML = (game.history||[]).map(function(h,i){
-          return (i%2===0?((i/2|0)+1+". "):"")+"<span class=""+(h.cls||"")+"">"+(h.san||h)+"</span>";
+          return (i%2===0?((i/2|0)+1+". "):"")+'<span class="'+(h.cls||'')+'">'+(h.san||h)+'</span>';
         }).join(" ");
         redraw();
         updateClocks();
@@ -1644,12 +1644,12 @@ function enterApp(u){
 }
 
 function wire(){
-  initFirebase();
-  initSF();
-  applyTheme();
-  fillLearn();
-  fillLive();
-  fillLB();
+  try{ initFirebase(); }catch(e){ console.error("initFirebase", e); }
+  try{ initSF(); }catch(e){ console.error("initSF", e); }
+  try{ applyTheme(); }catch(e){}
+  try{ fillLearn(); }catch(e){}
+  try{ fillLive(); }catch(e){}
+  try{ fillLB(); }catch(e){}
 
   // ---- Google / Firebase auth (fixed) ----
   let authResolved = false;
@@ -1977,7 +1977,7 @@ function wire(){
   $("puzzle-hint").onclick=()=>{const pz=PUZZLES[pzIdx];toast("Hint: "+((pz.sol[pzStep]||"?").slice(0,2)))};
   $("puzzle-solution").onclick=()=>{const pz=PUZZLES[pzIdx];toast("Solution: "+(pz.sol.join(", ")||"—"))};
 }
-wire();
+try{ wire(); }catch(e){ console.error("wire failed", e); alert("App failed to start: "+(e&&e.message?e.message:e)); }
 })();
 </script>
 </body>
