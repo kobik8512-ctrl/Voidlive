@@ -88,7 +88,6 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
 .sq.hi{outline:3px solid #22c55e;outline-offset:-3px}
 .sq.mv::after{content:"";position:absolute;width:26%;height:26%;border-radius:50%;background:rgba(0,0,0,.32);pointer-events:none}
 .sq.cap::after{content:"";position:absolute;inset:10%;border:3.5px solid rgba(239,68,68,.75);border-radius:50%;pointer-events:none}
-/* Piece colors forced: white pieces pure white with dark edge, black pure near-black */
 .pc-w{color:#ffffff;text-shadow:0 0 1px #000, 0 1px 2px rgba(0,0,0,.85)}
 .pcs{width:92%;height:92%;display:block;pointer-events:none;margin:auto}
 .pc-b{color:#0a0a0a;text-shadow:0 0 1px #fff, 0 1px 1px rgba(255,255,255,.25)}
@@ -124,7 +123,6 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
 .promo-box{background:var(--panel);border-radius:16px;padding:14px;display:flex;gap:8px}
 .promo-box button{font-size:2rem;width:56px;height:56px;background:var(--card);border-radius:12px;border:1px solid var(--border)}
 .live-detail .board-mini{width:100%;max-width:320px;margin:12px auto;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border-radius:8px;overflow:hidden}
-
 .sq.check{box-shadow:inset 0 0 0 3px #ef4444; background:#b91c1c !important}
 .sq.mate{box-shadow:inset 0 0 0 3px #7f1d1d; background:#991b1b !important}
 .gm-badge{
@@ -395,7 +393,6 @@ const FIREBASE_CONFIG={
   storageBucket:"golive-ff5ad.firebasestorage.app",
   databaseURL:"https://golive-ff5ad-default-rtdb.firebaseio.com"
 };
-const OWNER_EMAIL="kobik8512@gmail.com";
 const PIECES={K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
 
 const PIECE_SVG = {
@@ -416,17 +413,25 @@ const PIECE_SVG = {
 const START="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const THEMES={green:{l:"#eee2c8",d:"#6b8f5a"},classic:{l:"#f0d9b5",d:"#b58863"},blue:{l:"#e0e6ec",d:"#6a8499"},purple:{l:"#eae4f5",d:"#7a6aa0"}};
 const GUEST_NAMES=["SilverRook","NovaFile","QuietKnight","AmberPawn","FrostBishop","RapidEcho","IronCastle","PixelMate","LunaTempo","DriftKing","CedarQueen","ShadowFile","BoltRook","MistKnight","CoralPawn","VexBishop","JadeCastle","StormMate"];
+const PUZZLES=[
+  {theme:"Back Rank Mate",rating:1050,fen:"6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1",sol:["e1e8"]},
+  {theme:"Knight Fork",rating:1120,fen:"4k3/8/8/3n4/8/4N3/8/4K3 w - - 0 1",sol:["e3d5"]}
+];
 const VAL={p:1,n:3,b:3,r:5,q:9,k:0};
 
 let fbAuth=null,fbDb=null,fbReady=false;
-let user=null, ratings={blitz:1200,puzzle:1000}, stats={games:0,wins:0,losses:0,draws:0};
+let user=null, ratings={blitz:1200,rapid:1200,bullet:1200,puzzle:1000}, stats={games:0,wins:0,losses:0,draws:0};
 let materials=100, title="";
 let selectedTc="3|0", stake=10, aiLevel=2, boardTheme="green";
 let game=null, flipped=false, clockTimer=null, seekTimer=null, seekPoll=null, roomCode=null;
-let promoResolve=null, stockfish=null, sfReady=false;
+let promoResolve=null, stockfish=null;
+let pzIdx=0, pzState=null, pzSel=null, pzStep=0, pzLegal=[];
+let roomUnsub=null, spectatorMode=false;
+let signingIn=false;
 
 function $(id){return document.getElementById(id)}
-function toast(t,ms){const e=$("toast");e.textContent=t;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),ms||2400)}
+function toast(t,ms){const e=$("toast");e.textContent=t;e.classList.add("show");clearTimeout(toast._t);toast._t=setTimeout(()=>e.classList.remove("show"),ms||2400)}
+function setAuthStatus(msg){const el=$("auth-status");if(el) el.textContent=msg||"";}
 function show(id){
   document.querySelectorAll(".screen").forEach(s=>s.classList.remove("on"));
   $(id).classList.add("on");
@@ -436,7 +441,6 @@ function show(id){
   nav.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.getAttribute("data-go")===id));
 }
 function isOwnerAccount(u){
-  // Champion unlock is PER ACCOUNT only
   if(!u || !u.uid) return false;
   if(u.champion) return true;
   try{
@@ -446,7 +450,9 @@ function isOwnerAccount(u){
 }
 function saveLocal(){
   try{
-    localStorage.setItem("kl2_user",JSON.stringify(user));
+    if(user){
+      localStorage.setItem("kl2_user",JSON.stringify(user));
+    }
     localStorage.setItem("kl2_theme",boardTheme);
     if(user && user.uid){
       localStorage.setItem("kl2_ratings_"+user.uid, JSON.stringify(ratings));
@@ -454,18 +460,20 @@ function saveLocal(){
       localStorage.setItem("kl2_mat_"+user.uid, String(materials));
       localStorage.setItem("kl2_title_"+user.uid, title||"");
     }
-    // stop writing global mat/title so other accounts stay clean
   }catch(e){}
 }
-function loadLocal(){
+function loadGuestLocal(){
   try{
     const u=JSON.parse(localStorage.getItem("kl2_user")||"null");
-    const r=JSON.parse(localStorage.getItem("kl2_ratings")||"null");
-    const s=JSON.parse(localStorage.getItem("kl2_stats")||"null");
-    if(r) ratings=r; if(s) stats=s;
-    materials=parseInt(localStorage.getItem("kl2_mat")||"100",10)||100;
-    title=localStorage.getItem("kl2_title")||"";
-    boardTheme=localStorage.getItem("kl2_theme")||"green";
+    if(!u || !u.guest) return null;
+    if(u.uid){
+      const r=JSON.parse(localStorage.getItem("kl2_ratings_"+u.uid)||"null");
+      const s=JSON.parse(localStorage.getItem("kl2_stats_"+u.uid)||"null");
+      if(r) ratings=r;
+      if(s) stats=s;
+      materials=parseInt(localStorage.getItem("kl2_mat_"+u.uid)||"100",10)||100;
+      title=localStorage.getItem("kl2_title_"+u.uid)||"";
+    }
     return u;
   }catch(e){return null}
 }
@@ -473,13 +481,20 @@ function applyTheme(){
   const t=THEMES[boardTheme]||THEMES.green;
   document.documentElement.style.setProperty("--light",t.l);
   document.documentElement.style.setProperty("--dark",t.d);
+  try{localStorage.setItem("kl2_theme",boardTheme);}catch(e){}
 }
 function initFirebase(){
   try{
     if(typeof firebase==="undefined") return false;
     if(!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-    fbAuth=firebase.auth(); fbDb=firebase.database(); fbReady=true; return true;
-  }catch(e){return false}
+    fbAuth=firebase.auth();
+    fbDb=firebase.database();
+    fbReady=true;
+    return true;
+  }catch(e){
+    console.error("[firebase] init error",e);
+    return false;
+  }
 }
 
 /* ===== Chess core ===== */
@@ -593,12 +608,12 @@ function aiMove(state,level){
   function search(st,d,maxing){
     if(d===0) return evalBoard(st.board);
     const ms=genMoves(st,true); if(!ms.length){const w=st.turn==="w"; if(inCheck(st.board,w)) return maxing?-99999:99999; return 0}
-    let best=maxing?-1e9:1e9;
+    let b=maxing?-1e9:1e9;
     for(const m of ms.slice(0,28)){
       const sc=search(applyMove(st,m),d-1,!maxing);
-      if(maxing?sc>best:sc<best) best=sc;
+      if(maxing?sc>b:sc<b) b=sc;
     }
-    return best;
+    return b;
   }
   for(const m of moves){
     const sc=search(applyMove(state,m),depth,state.turn!=="w");
@@ -647,17 +662,17 @@ function stopClocks(){if(clockTimer){clearInterval(clockTimer);clockTimer=null}}
 function startGame(cfg){
   stopClocks();
   const tc=parseTc(cfg.tc||selectedTc);
-  const human=cfg.color|| (Math.random()<.5?"w":"b");
+  const human=cfg.color||(Math.random()<.5?"w":"b");
   game={
     state:parseFen(START), humanColor:human, mode:cfg.mode||"ai",
     aiLevel:cfg.aiLevel||aiLevel, tc:cfg.tc||selectedTc,
     clocks:{w:tc.unlim?Infinity:tc.base,b:tc.unlim?Infinity:tc.base},
     inc:tc.inc, unlim:tc.unlim, turnStarted:Date.now(),
     roomId:cfg.roomId||null, online:!!cfg.online, watch:!!cfg.watch,
-    sel:null, legal:[], last:null, history:[], quals:[],
+    sel:null, legal:[], last:null, history:[], moves:[],
     over:false, stake:cfg.stake||0,
     oppName:cfg.oppName||"Opponent", oppRating:cfg.oppRating||1200,
-    oppTitle:cfg.oppTitle||"", roomId:cfg.roomId||null
+    oppTitle:cfg.oppTitle||""
   };
   flipped=human==="b";
   $("game-mode-label").textContent=cfg.mode==="ai"?"Practice":cfg.mode==="local"?"Local":cfg.mode==="private"?"Private":cfg.mode==="public"?"Public":"Rated";
@@ -669,11 +684,9 @@ function startGame(cfg){
   $("move-list").textContent="";
   $("sf-banner").classList.remove("on");
   $("sf-assist").classList.toggle("show", !!(user && isOwnerAccount(user)));
-  if(user && isOwnerAccount(user)) $("sf-assist").style.display="inline-flex";
   show("game-screen");
   updateMats(); updateClocks(); redraw();
   if(!game.unlim) startClock();
-  // ONLY computer games auto-move — never private/public/online
   if(game.mode==="ai" && game.state.turn!==game.humanColor) setTimeout(doOpp,400);
 }
 function updateMats(){
@@ -712,13 +725,13 @@ function redraw(){
   if(!game) return;
   const legal=game.sel?genMoves(game.state,true).filter(m=>m.fr===game.sel.r&&m.fc===game.sel.c):[];
   game.legal=legal;
-  var checkSq=null, mateSq=null;
+  let checkSq=null, mateSq=null;
   try{
-    var white = game.state.turn==="w";
+    const white = game.state.turn==="w";
     if(inCheck(game.state.board, white)){
-      var k = findK(game.state.board, white);
+      const k = findK(game.state.board, white);
       if(k){
-        var movesLeft = genMoves(game.state, true);
+        const movesLeft = genMoves(game.state, true);
         if(!movesLeft.length) mateSq = k;
         else checkSq = k;
       }
@@ -733,7 +746,6 @@ function redraw(){
 function onSq(r,c){
   if(!game||game.over) return;
   if(game.watch||spectatorMode) return;
-  // Online: only your turn
   if(game.mode!=="local" && game.state.turn!==game.humanColor){
     toast("Opponent's turn");
     return;
@@ -742,13 +754,11 @@ function onSq(r,c){
   if(game.sel){
     const mv=game.legal.find(m=>m.tr===r&&m.tc===c);
     if(mv){doMove(mv);return}
-    // reselect only your own piece
     if(p && ((game.humanColor==="w")===isW(p)) && game.state.turn===game.humanColor){
       game.sel={r,c}; redraw(); return;
     }
     game.sel=null; redraw(); return;
   }
-  // select only your color
   if(p && ((game.humanColor==="w")===isW(p)) && (game.mode==="local" || game.state.turn===game.humanColor)){
     game.sel={r,c}; redraw();
   }
@@ -766,7 +776,6 @@ function pickPromo(white){
   });
 }
 function qualityTag(state,move){
-  // crude: capture / check / mate vibes
   const after=applyMove(state,move);
   const white=state.turn==="w";
   const ms=genMoves(after,true);
@@ -791,7 +800,7 @@ function applyMoveLocal(move, fromRemote){
   game.last=move; game.sel=null; game.sfHi=null;
   game.moveSeq = (game.moveSeq||0)+1;
   $("sf-banner").classList.remove("on");
-  $("move-list").innerHTML=game.history.map((h,i)=> (i%2===0?((i/2|0)+1+". "):"")+`<span class="${h.cls}">${h.san}</span>`).join(" ");
+  $("move-list").innerHTML=game.history.map((h,i)=> (i%2===0?((i/2|0)+1+". "):"")+`<span class="${h.cls||""}">${h.san||h}</span>`).join(" ");
   if(q.sym==="!!" && !fromRemote) burst("Brilliant!!","#22c55e");
   if(q.sym==="#") burst("Checkmate!","#fbbf24");
   redraw(); updateClocks();
@@ -800,19 +809,16 @@ function applyMoveLocal(move, fromRemote){
 async function doMove(m){
   if(!game||game.over) return;
   if(game.watch || spectatorMode){ toast("Spectating — view only"); return; }
-  // Strict turn lock for online/AI/private/public
   if(game.mode!=="local" && game.state.turn!==game.humanColor && !game._skipPush){
     toast("Wait for opponent"); return;
   }
   let move=Object.assign({},m);
   const piece=game.state.board[m.fr] && game.state.board[m.fr][m.fc];
   if(!piece) return;
-  // Must move own color on your turn
   if(game.mode!=="local" && ((game.state.turn==="w")!==isW(piece))){
     toast("Not your piece"); return;
   }
-  // Legal check
-  var legal = genMoves(game.state,true).filter(function(x){
+  const legal = genMoves(game.state,true).filter(function(x){
     return x.fr===move.fr && x.fc===move.fc && x.tr===move.tr && x.tc===move.tc;
   });
   if(!legal.length && !game._skipPush){ toast("Illegal move"); return; }
@@ -820,7 +826,6 @@ async function doMove(m){
   if(piece&&piece.toLowerCase()==="p"&&(m.tr===0||m.tr===7)&&!m.promo) move.promo=await pickPromo(isW(piece));
   if(!game.unlim&&game.inc) game.clocks[game.state.turn]+=game.inc;
   applyMoveLocal(move, !!game._skipPush);
-  // Sync multiplayer only for local player moves
   if(game.online && game.roomId && !game._skipPush){
     try{ pushOnlineMove(move.fr,move.fc,move.tr,move.tc,move.promo||null); }catch(e){}
   }
@@ -841,15 +846,14 @@ async function doMove(m){
 }
 function applyRemoteMove(lm){
   if(!game||game.over||!lm) return;
-  var mv = {fr:+lm.fr, fc:+lm.fc, tr:+lm.tr, tc:+lm.tc};
+  let mv = {fr:+lm.fr, fc:+lm.fc, tr:+lm.tr, tc:+lm.tc};
   if(lm.promo) mv.promo = lm.promo;
-  // Build legal match for side to move
-  var legal = genMoves(game.state,true).filter(function(x){
+  const legal = genMoves(game.state,true).filter(function(x){
     return x.fr===mv.fr && x.fc===mv.fc && x.tr===mv.tr && x.tc===mv.tc;
   });
   if(legal.length) mv = Object.assign({}, legal[0], mv.promo?{promo:mv.promo}:{});
   applyMoveLocal(mv, true);
-  var res=resultCheck();
+  const res=resultCheck();
   if(res) endGame(res.result, res.reason);
 }
 function approxSan(state,m){
@@ -874,42 +878,37 @@ function resultCheck(){
 }
 function doOpp(){
   if(!game||game.over) return;
-  if(game.mode!=="ai") return; // never auto-play humans / online
+  if(game.mode!=="ai") return;
   if(game.state.turn===game.humanColor) return;
   const m=aiMove(game.state, game.aiLevel||3);
   if(m) doMove(m);
 }
 function ratingDelta(win){
-  // Diminishing returns — climbing gets slower at higher ratings
-  var r = ratings.blitz||1000;
-  var base = win ? 18 : 14;
+  const r = ratings.blitz||1000;
+  let base = win ? 18 : 14;
   if(r >= 2400) base = win ? 6 : 8;
   else if(r >= 2000) base = win ? 9 : 10;
   else if(r >= 1600) base = win ? 12 : 12;
   else if(r >= 1200) base = win ? 15 : 13;
-  var jitter = Math.floor(Math.random()*5);
-  return win ? (base + jitter) : (base + jitter);
+  return base + Math.floor(Math.random()*5);
 }
-function matDeltaOnResult(win, stake){
-  var st = stake||0;
-  if(win){
-    // small base earn + stake, not huge free piles
-    return st + (4 + Math.floor(Math.random()*5));
-  }
+function matDeltaOnResult(win, stakeVal){
+  const st = stakeVal||0;
+  if(win) return st + (4 + Math.floor(Math.random()*5));
   return -Math.min(materials, st + (2 + Math.floor(Math.random()*4)));
 }
 function closeRoomIfAny(reason){
   if(!game || !game.roomId || !fbReady || !fbDb) return;
+  const rid = game.roomId;
   try{
-    fbDb.ref("knightline/rooms/"+game.roomId).update({
+    fbDb.ref("knightline/rooms/"+rid).update({
       status: "ended",
       public: false,
       endReason: reason||"ended",
       closedAt: Date.now()
     });
-    // remove from list entirely after short delay
     setTimeout(function(){
-      try{ fbDb.ref("knightline/rooms/"+game.roomId).remove(); }catch(e){}
+      try{ fbDb.ref("knightline/rooms/"+rid).remove(); }catch(e){}
     }, 2000);
   }catch(e){}
 }
@@ -927,7 +926,7 @@ function endGame(result,reason){
     materials = Math.max(0, materials + matD);
     burst("Victory","#22c55e");
     $("end-title").textContent="You won!";
-    $("end-sub").textContent=reason+" · +"+(matD)+" materials · +"+delta+" rating";
+    $("end-sub").textContent=reason+" · +"+matD+" materials · +"+delta+" rating";
   } else if(result==="loss"){
     stats.losses++;
     delta = ratingDelta(false);
@@ -936,16 +935,27 @@ function endGame(result,reason){
     materials = Math.max(0, materials + matD);
     burst("Defeat","#ef4444");
     $("end-title").textContent="Defeat";
-    $("end-sub").textContent=reason+" · "+(matD)+" materials · −"+delta+" rating";
+    $("end-sub").textContent=reason+" · "+matD+" materials · −"+delta+" rating";
   } else {
     stats.draws++;
     $("end-title").textContent="Draw";
     $("end-sub").textContent=reason;
   }
   closeRoomIfAny(reason);
-  try{ if(user&&user.uid){ localStorage.setItem("kl2_mat_"+user.uid,String(materials)); localStorage.setItem("kl2_ratings_"+user.uid,JSON.stringify(ratings)); localStorage.setItem("kl2_stats_"+user.uid,JSON.stringify(stats)); if(isOwnerAccount(user)) localStorage.setItem("kl2_champ_mat_"+user.uid,String(materials)); } }catch(e){}
+  try{
+    if(user&&user.uid){
+      localStorage.setItem("kl2_mat_"+user.uid,String(materials));
+      localStorage.setItem("kl2_ratings_"+user.uid,JSON.stringify(ratings));
+      localStorage.setItem("kl2_stats_"+user.uid,JSON.stringify(stats));
+      if(isOwnerAccount(user)) localStorage.setItem("kl2_champ_mat_"+user.uid,String(materials));
+    }
+  }catch(e){}
   saveLocal(); refreshStats();
-  try{ if(fbReady&&fbDb&&user&&user.uid&&!user.guest){ fbDb.ref("knightline/users/"+user.uid).update({materials:materials,rating:ratings.blitz,stats:stats,last:Date.now()}); } }catch(e){}
+  try{
+    if(fbReady&&fbDb&&user&&user.uid&&!user.guest){
+      fbDb.ref("knightline/users/"+user.uid).update({materials:materials,rating:ratings.blitz,stats:stats,last:Date.now()}).catch(function(){});
+    }
+  }catch(e){}
   $("end-overlay").classList.add("on");
 }
 function burst(text,color){
@@ -976,19 +986,16 @@ function startSeek(){
   $("seek-wait").textContent="Searching… 0s";
   seekPoll=setInterval(()=>{$("seek-wait").textContent="Searching… "+(++secs)+"s — waiting for a human";},1000);
 
-  // Publish seek on Firebase
   if(fbReady&&fbDb&&user&&!user.guest){
     const ref=fbDb.ref("knightline/seeks/"+user.uid);
     ref.set({name:user.name,rating:ratings.blitz,title:title||"",tc:selectedTc,stake,at:Date.now()});
     ref.onDisconnect().remove();
-    // Look for other seeks
     const seeks=fbDb.ref("knightline/seeks");
     const handler=seeks.on("value",snap=>{
       const val=snap.val()||{};
       for(const [uid,s] of Object.entries(val)){
         if(uid===user.uid) continue;
         if(s.tc!==selectedTc) continue;
-        // Found human — pair
         seeks.off("value",handler);
         clearInterval(seekPoll); clearTimeout(seekTimer);
         ref.remove();
@@ -1003,10 +1010,9 @@ function startSeek(){
       show("play");
     },90000);
   } else {
-    // Guest / offline: cannot fake a human — just wait and timeout
     seekTimer=setTimeout(()=>{
       clearInterval(seekPoll);
-      toast("Sign in with Google to match real players. Practice vs computer is available offline.");
+      toast("Sign in with Google to match real players. Practice vs computer is available.");
       show("play");
     },15000);
   }
@@ -1015,27 +1021,28 @@ function cancelSeek(){
   clearTimeout(seekTimer); clearInterval(seekPoll);
   clearRoomListener();
   try{if(fbReady&&fbDb&&user) fbDb.ref("knightline/seeks/"+user.uid).remove()}catch(e){}
-  try{if(fbReady&&fbDb&&roomCode) fbDb.ref("knightline/rooms/"+roomCode).update({status:"ended",public:false,endReason:"cancelled"}).then(function(){ fbDb.ref("knightline/rooms/"+roomCode).remove(); });}catch(e){}
+  try{
+    if(fbReady&&fbDb&&roomCode){
+      const rc = roomCode;
+      fbDb.ref("knightline/rooms/"+rc).update({status:"ended",public:false,endReason:"cancelled"}).then(function(){
+        fbDb.ref("knightline/rooms/"+rc).remove();
+      });
+    }
+  }catch(e){}
   show("play");
 }
-
-
-let roomUnsub = null;
-let spectatorMode = false;
 
 function clearRoomListener(){
   try{ if(roomUnsub){ roomUnsub(); roomUnsub=null; } }catch(e){}
 }
 
-
 function fenOf(state){
-  // Minimal FEN for sync (board + turn)
   try{
-    var rows=[];
-    for(var r=0;r<8;r++){
-      var empty=0, line="";
-      for(var c=0;c<8;c++){
-        var p=state.board[r][c];
+    const rows=[];
+    for(let r=0;r<8;r++){
+      let empty=0, line="";
+      for(let c=0;c<8;c++){
+        const p=state.board[r][c];
         if(!p){ empty++; }
         else { if(empty){ line+=empty; empty=0; } line+=p; }
       }
@@ -1045,7 +1052,6 @@ function fenOf(state){
     return rows.join("/")+" "+state.turn+" - - 0 1";
   }catch(e){ return null; }
 }
-function updateClocksFromTurn(){ try{ updateClocks(); }catch(e){} }
 
 function createPrivateRoom(){
   if(!user){ toast("Sign in first"); return; }
@@ -1055,7 +1061,7 @@ function createPrivateRoom(){
   roomCode = Math.random().toString(36).slice(2,8).toUpperCase();
   $("code-show").textContent = roomCode;
   $("code-overlay").classList.add("on");
-  var payload = {
+  const payload = {
     host: user.name,
     hostUid: user.uid,
     guest: null,
@@ -1066,7 +1072,7 @@ function createPrivateRoom(){
     stake: stake,
     public: false,
     status: "open",
-    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    fen: START,
     moves: [],
     turn: "w",
     at: Date.now()
@@ -1075,12 +1081,7 @@ function createPrivateRoom(){
     toast("Room "+roomCode+" created");
   }).catch(function(e){
     console.error(e);
-    var msg = (e && e.message) || "Could not create room";
-    if(/permission|PERMISSION/i.test(msg) || (e && e.code==="PERMISSION_DENIED")){
-      toast("Firebase rules block rooms — add knightline rules (see instructions)");
-    } else {
-      toast("Room error: "+msg);
-    }
+    toast("Room error: "+((e && e.message)||"Could not create room"));
   });
 }
 
@@ -1101,7 +1102,7 @@ function publishPublicRoom(){
     stake: stake,
     public: true,
     status: "open",
-    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    fen: START,
     moves: [],
     turn: "w",
     at: Date.now()
@@ -1110,12 +1111,7 @@ function publishPublicRoom(){
     hostWaitForOpponent(roomCode, true);
   }).catch(function(e){
     console.error(e);
-    var msg = (e && e.message) || "Create failed";
-    if(/permission|PERMISSION/i.test(msg) || (e && e.code==="PERMISSION_DENIED")){
-      toast("Firebase rules block rooms — update rules for knightline");
-    } else {
-      toast("Room error: "+msg);
-    }
+    toast("Room error: "+((e && e.message)||"Create failed"));
   });
 }
 
@@ -1124,14 +1120,18 @@ function hostWaitForOpponent(code, isPublic){
   show("seek");
   $("seek-info").textContent = (isPublic?"Public":"Private")+" room "+code+" · waiting for opponent";
   $("seek-wait").textContent = "Share code: "+code;
-  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
-    var r = snap.val();
+  const ref = fbDb.ref("knightline/rooms/"+code);
+  const cb = function(snap){
+    const r = snap.val();
     if(!r) return;
     if(r.status==="playing" && r.guestUid){
-      clearRoomListener();
+      ref.off("value", cb);
+      roomUnsub = null;
       startOnlineGame(code, r, true);
     }
-  });
+  };
+  ref.on("value", cb);
+  roomUnsub = function(){ ref.off("value", cb); };
 }
 
 function joinRoom(code){
@@ -1141,11 +1141,10 @@ function joinRoom(code){
   if(!fbReady||!fbDb){ toast("Sign in with Google to join rooms"); return; }
   toast("Joining "+code+"…");
   fbDb.ref("knightline/rooms/"+code).once("value").then(function(snap){
-    var r = snap.val();
+    const r = snap.val();
     if(!r){ toast("Room not found — check the code"); return; }
     if(r.hostUid === user.uid){ toast("You are the host of this room"); return; }
     if(r.status==="playing"){
-      // Already full — offer watch
       startWatchGame(code, r);
       return;
     }
@@ -1174,11 +1173,11 @@ function joinRoom(code){
 function startOnlineGame(code, room, asHost){
   clearRoomListener();
   spectatorMode = false;
-  var hostColor = (room && room.hostColor === "b") ? "b" : "w";
-  var myColor = asHost ? hostColor : (hostColor === "w" ? "b" : "w");
-  var oppName = asHost ? (room.guest||"Opponent") : (room.host||"Host");
-  var oppRating = asHost ? (room.guestRating||1200) : (room.rating||1200);
-  var oppTitle = asHost ? (room.guestTitle||"") : (room.title||"");
+  const hostColor = (room && room.hostColor === "b") ? "b" : "w";
+  const myColor = asHost ? hostColor : (hostColor === "w" ? "b" : "w");
+  const oppName = asHost ? (room.guest||"Opponent") : (room.host||"Host");
+  const oppRating = asHost ? (room.guestRating||1200) : (room.rating||1200);
+  const oppTitle = asHost ? (room.guestTitle||"") : (room.title||"");
   startGame({
     mode: room.public ? "public" : "private",
     tc: room.tc || selectedTc,
@@ -1192,8 +1191,9 @@ function startOnlineGame(code, room, asHost){
   });
   game.lastSyncKey = null;
   game.moveSeq = 0;
-  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
-    var r = snap.val();
+  const ref = fbDb.ref("knightline/rooms/"+code);
+  const cb = function(snap){
+    const r = snap.val();
     if(!r || !game || game.over) return;
     if(r.status==="ended"){
       if(game.over) return;
@@ -1207,14 +1207,12 @@ function startOnlineGame(code, room, asHost){
       else endGame("loss", r.endReason||"Game over");
       return;
     }
-    // Ignore our own writes
     if(r.lastBy === user.uid) {
       if(typeof r.seq === "number") game.moveSeq = Math.max(game.moveSeq||0, r.seq);
       return;
     }
-    var seq = typeof r.seq === "number" ? r.seq : 0;
+    const seq = typeof r.seq === "number" ? r.seq : 0;
     if(seq <= (game.moveSeq||0)) return;
-    // Load full board from FEN (most reliable)
     if(r.fen){
       try{
         game.state = parseFen(r.fen);
@@ -1225,17 +1223,21 @@ function startOnlineGame(code, room, asHost){
         if(r.lastMove) game.last = {fr:+r.lastMove.fr,fc:+r.lastMove.fc,tr:+r.lastMove.tr,tc:+r.lastMove.tc};
         game.sel = null;
         $("move-list").innerHTML = (game.history||[]).map(function(h,i){
-          return (i%2===0?((i/2|0)+1+". "):"")+"<span class=""+(h.cls||"")+"">"+(h.san||h)+"</span>";
+          const cls = h && h.cls ? h.cls : "";
+          const san = h && h.san ? h.san : h;
+          return (i%2===0?((i/2|0)+1+". "):"")+`<span class="${cls}">${san}</span>`;
         }).join(" ");
         redraw();
         updateClocks();
-        var res = resultCheck();
+        const res = resultCheck();
         if(res) endGame(res.result, res.reason);
       }catch(e){ console.error("fen sync", e); }
     } else if(r.lastMove){
       try{ applyRemoteMove(r.lastMove); game.moveSeq = seq; }catch(e){ console.error(e); }
     }
-  });
+  };
+  ref.on("value", cb);
+  roomUnsub = function(){ ref.off("value", cb); };
 }
 
 function startWatchGame(code, room){
@@ -1251,15 +1253,14 @@ function startWatchGame(code, room){
     oppRating: room.guestRating||1200,
     roomId: code,
     online: true,
-    watch: true,
-    hostName: room.host||"White"
+    watch: true
   });
-  // Override names for spectator
   try{
     $("opp-name").innerHTML = "<b>"+(room.host||"White")+"</b> vs <b>"+(room.guest||"Black")+"</b>";
   }catch(e){}
-  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
-    var r = snap.val();
+  const ref = fbDb.ref("knightline/rooms/"+code);
+  const cb = function(snap){
+    const r = snap.val();
     if(!r || !game) return;
     if(r.fen){
       try{ game.state = parseFen(r.fen); game.moves = r.moves||[]; redraw(); }catch(e){}
@@ -1267,15 +1268,16 @@ function startWatchGame(code, room){
     if(r.status==="ended"){
       toast("Game ended: "+(r.endReason||""));
     }
-  });
+  };
+  ref.on("value", cb);
+  roomUnsub = function(){ ref.off("value", cb); };
 }
 
 function pushOnlineMove(fr,fc,tr,tc,promo){
   if(!game || !game.roomId || spectatorMode || game._skipPush) return;
   if(!fbReady||!fbDb||!user) return;
-  var fen = fenOf(game.state);
-  var seq = game.moveSeq || 1;
-  // Full board state so opponent can load exact position
+  const fen = fenOf(game.state);
+  const seq = game.moveSeq || 1;
   fbDb.ref("knightline/rooms/"+game.roomId).update({
     fen: fen,
     moves: game.moves || [],
@@ -1292,27 +1294,26 @@ function pushOnlineMove(fr,fc,tr,tc,promo){
 }
 
 function loadPublicRooms(){
-  var list = $("rooms-list");
+  const list = $("rooms-list");
   if(!fbReady||!fbDb){
     list.innerHTML = "<p style='text-align:center;color:var(--muted);padding:20px'>Sign in with Google to see public rooms</p>";
     return;
   }
   list.innerHTML = "<p style='text-align:center;color:var(--muted);padding:16px'>Loading…</p>";
   fbDb.ref("knightline/rooms").limitToLast(50).once("value").then(function(snap){
-    var val = snap.val()||{};
-    // Hard cleanup: remove ended/closed/stale rooms from DB so they never linger
+    const val = snap.val()||{};
     Object.entries(val).forEach(function(e){
-      var code=e[0], r=e[1];
+      const code=e[0], r=e[1];
       if(!r) return;
-      var stale = r.at && (Date.now()-r.at)>3600000; // 1 hour
-      var dead = r.status==="ended" || r.status==="closed" || r.public===false && r.status!=="open" && r.status!=="playing";
+      const stale = r.at && (Date.now()-r.at)>3600000;
+      const dead = r.status==="ended" || r.status==="closed" || (r.public===false && r.status!=="open" && r.status!=="playing");
       if(dead || (stale && r.status!=="playing")){
         try{ fbDb.ref("knightline/rooms/"+code).remove(); }catch(err){}
         delete val[code];
       }
     });
-    var rooms = Object.entries(val).filter(function(e){
-      var r=e[1];
+    const rooms = Object.entries(val).filter(function(e){
+      const r=e[1];
       if(!r || !r.public) return false;
       if(r.status==="ended" || r.status==="closed") return false;
       if(r.at && (Date.now()-r.at)>3600000) return false;
@@ -1324,13 +1325,13 @@ function loadPublicRooms(){
     }
     list.innerHTML = "";
     rooms.forEach(function(entry){
-      var code = entry[0], r = entry[1];
-      var open = r.status==="open";
-      var playing = r.status==="playing";
-      var el = document.createElement("div");
+      const code = entry[0], r = entry[1];
+      const open = r.status==="open";
+      const playing = r.status==="playing";
+      const el = document.createElement("div");
       el.className = "list-item";
-      var statusTxt = open ? "Waiting for opponent" : (playing ? "In game" : "Closed");
-      var btnLabel = open ? "Join" : (playing ? "Watch" : "—");
+      const statusTxt = open ? "Waiting for opponent" : (playing ? "In game" : "Closed");
+      const btnLabel = open ? "Join" : (playing ? "Watch" : "—");
       el.innerHTML = '<div class="ava">'+(r.title||"P")+'</div>'+
         '<div class="meta"><b>'+(r.host||"Host")+(playing&&r.guest?(" vs "+r.guest):"")+'</b>'+
         '<span>'+(r.tc||"3|0")+' · stake '+(r.stake||0)+' · '+statusTxt+' · '+code+'</span></div>'+
@@ -1339,12 +1340,12 @@ function loadPublicRooms(){
     });
     list.querySelectorAll("[data-act]").forEach(function(b){
       b.onclick = function(){
-        var code = b.getAttribute("data-code");
-        var act = b.getAttribute("data-act");
+        const code = b.getAttribute("data-code");
+        const act = b.getAttribute("data-act");
         if(act==="join") joinRoom(code);
         else {
           fbDb.ref("knightline/rooms/"+code).once("value").then(function(s){
-            var r = s.val();
+            const r = s.val();
             if(r) startWatchGame(code, r);
             else toast("Room gone");
           });
@@ -1356,8 +1357,6 @@ function loadPublicRooms(){
     console.error(e);
   });
 }
-
-
 
 function loadPuzzle(i){
   pzIdx=((i%PUZZLES.length)+PUZZLES.length)%PUZZLES.length;
@@ -1391,7 +1390,6 @@ function tryPz(m){
       ratings.puzzle+=10; saveLocal(); refreshStats();
       setTimeout(()=>loadPuzzle(pzIdx+1),900);
     } else { $("puzzle-msg").textContent="Good — continue"; drawPuzzle(); }
-    drawPuzzle();
   } else {
     $("puzzle-msg").textContent="Wrong"; $("puzzle-msg").style.color="var(--bad)";
     ratings.puzzle=Math.max(600,ratings.puzzle-5); saveLocal(); refreshStats();
@@ -1432,7 +1430,6 @@ function fillLive(){
     el.onclick=()=>{
       const L=LIVES.find(x=>x.id===el.getAttribute("data-live"));
       if(!L||!L.url) return;
-      // Open real official live page
       window.open(L.url, "_blank", "noopener,noreferrer");
       toast("Opening "+L.n+"…");
     };
@@ -1450,22 +1447,11 @@ function fillLB(){
 
 /* ===== Stockfish assist (owner only) ===== */
 function initSF(){
+  if(stockfish) return;
   try{
-    if(typeof Stockfish==="function"){
-      stockfish=Stockfish();
-    } else if(typeof window.Stockfish==="function"){
-      stockfish=window.Stockfish();
-    }
-  }catch(e){console.warn("SF init",e)}
-  // stockfish-19-lite may export differently
-  try{
-    if(!stockfish && typeof Module!=="undefined"){ /* ignore */ }
-  }catch(e){}
-  // Worker approach
-  try{
-    if(!stockfish){
-      stockfish=new Worker("./stockfish-19-lite-single.js");
-      stockfish.onmessage=function(e){
+    if(typeof Worker!=="undefined"){
+      const w=new Worker("./stockfish-19-lite-single.js");
+      w.onmessage=function(e){
         const line=typeof e.data==="string"?e.data:"";
         if(line.startsWith("bestmove")){
           const parts=line.split(" ");
@@ -1484,11 +1470,14 @@ function initSF(){
           }
         }
       };
-      stockfish.postMessage("uci");
-      stockfish.postMessage("isready");
-      sfReady=true;
+      w.onerror=function(){ stockfish=null; };
+      w.postMessage("uci");
+      w.postMessage("isready");
+      stockfish=w;
     }
-  }catch(e){console.warn(e)}
+  }catch(e){
+    stockfish=null;
+  }
 }
 function fenFromState(st){
   let fen="", empty=0;
@@ -1507,9 +1496,8 @@ function fenFromState(st){
 function askStockfish(){
   if(!isOwnerAccount(user)) return;
   if(!game||game.over) return;
-  if(!stockfish){ initSF(); toast("Starting engine…"); }
+  if(!stockfish) initSF();
   if(!stockfish){
-    // fallback local AI as best-effort
     const m=aiMove(game.state,6);
     if(m){ $("sf-move").textContent=sqN(m.fr,m.fc).toUpperCase()+" → "+sqN(m.tr,m.tc).toUpperCase(); $("sf-banner").classList.add("on"); game.sfHi={r:m.tr,c:m.tc}; game.sel={r:m.fr,c:m.fc}; redraw(); }
     return;
@@ -1530,20 +1518,18 @@ function askStockfish(){
 function applyOwnerPerks(u){
   if(!u || !isOwnerAccount(u)) return;
   title = "GM";
-  var uid = u.uid;
-  // Prefer already-earned materials from games
-  var savedMat = 0, savedRt = 0;
+  const uid = u.uid;
+  let savedMat = 0, savedRt = 0;
   try{
     savedMat = parseInt(localStorage.getItem("kl2_mat_"+uid)||"0",10)||0;
-    var rjs = localStorage.getItem("kl2_ratings_"+uid);
-    if(rjs){ var rr=JSON.parse(rjs); if(rr&&rr.blitz) savedRt = +rr.blitz||0; }
+    const rjs = localStorage.getItem("kl2_ratings_"+uid);
+    if(rjs){ const rr=JSON.parse(rjs); if(rr&&rr.blitz) savedRt = +rr.blitz||0; }
   }catch(e){}
-  // First-time unlock only: seed realistic GM numbers
-  var seeded = false;
+  let seeded = false;
   try{ seeded = localStorage.getItem("kl2_champ_seeded_"+uid)==="1"; }catch(e){}
   if(!seeded || savedMat < 50){
-    var matSeed = 2417 + Math.floor(Math.random()*260);
-    var rtSeed = 2560 + Math.floor(Math.random()*120);
+    const matSeed = 2417 + Math.floor(Math.random()*260);
+    const rtSeed = 2560 + Math.floor(Math.random()*120);
     if(savedMat < 50) savedMat = matSeed;
     if(savedRt < 2500) savedRt = rtSeed;
     try{
@@ -1564,71 +1550,87 @@ function applyOwnerPerks(u){
     localStorage.setItem("kl2_champ_"+uid, "1");
   }catch(e){}
 }
+
 function enterApp(u){
-  user=u;
-  // Always reset to defaults first so GM never leaks across accounts
+  if(!u) return;
+  user = Object.assign({}, u);
+  setAuthStatus("");
+  signingIn = false;
+
   title = "";
-  materials = 50;  // beginner start
-  ratings = {blitz:800, rapid:800, bullet:800, puzzle:800};
+  materials = 100;
+  ratings = {blitz:1200, rapid:1200, bullet:1200, puzzle:1000};
   stats = {games:0, wins:0, losses:0, draws:0};
+
   try{
-    if(u.uid){
-      const r=JSON.parse(localStorage.getItem("kl2_ratings_"+u.uid)||"null");
-      const s=JSON.parse(localStorage.getItem("kl2_stats_"+u.uid)||"null");
-      if(r) ratings=r; if(s) stats=s;
-      materials=parseInt(localStorage.getItem("kl2_mat_"+u.uid)||"100",10)||100;
-      title=localStorage.getItem("kl2_title_"+u.uid)||"";
-      const dn = localStorage.getItem("kl2_name_"+u.uid);
-      if(dn && dn.length>=3) u.name = dn;
-      if(localStorage.getItem("kl2_champ_"+u.uid)==="1") u.champion = true;
+    if(user.uid){
+      const r=JSON.parse(localStorage.getItem("kl2_ratings_"+user.uid)||"null");
+      const s=JSON.parse(localStorage.getItem("kl2_stats_"+user.uid)||"null");
+      if(r) ratings=r;
+      if(s) stats=s;
+      const savedMat = parseInt(localStorage.getItem("kl2_mat_"+user.uid)||"",10);
+      if(Number.isFinite(savedMat)) materials = savedMat;
+      title = localStorage.getItem("kl2_title_"+user.uid)||"";
+      const dn = localStorage.getItem("kl2_name_"+user.uid);
+      if(dn && dn.length>=3) user.name = dn;
+      if(localStorage.getItem("kl2_champ_"+user.uid)==="1") user.champion = true;
     }
   }catch(e){}
-  // Non-champions must never keep GM/title from a previous session in memory
-  if(!isOwnerAccount(u)){
-    title = "";
-    if(materials > 500 && !u.champion){ /* allow earned mats but not champ pile */ }
-  }
-  applyOwnerPerks(u);
-  if(!isOwnerAccount(u)){
-    if(title==="GM" && !u.champion) title="";
+
+  if(!isOwnerAccount(user)){
+    if(title==="GM" && !user.champion) title="";
   } else {
-    // champion: ensure UI picks up migrated realistic numbers
+    applyOwnerPerks(user);
     try{
-      localStorage.removeItem("kl2_mat"); // kill old global
+      localStorage.removeItem("kl2_mat");
       localStorage.removeItem("kl2_title");
       localStorage.removeItem("kl2_ratings");
     }catch(e){}
   }
+
   saveLocal();
-  $("greet").textContent="Hey, "+(u.name||"Player").split(" ")[0];
+  $("greet").textContent="Hey, "+(user.name||"Player").split(" ")[0];
   $("greet-sub").textContent=title? (title+" · "+materials+" materials") : (materials+" materials on the line");
-  $("home-ava").textContent=(u.name||"?")[0].toUpperCase();
-  $("prof-ava").textContent=(u.name||"?")[0].toUpperCase();
-  $("prof-name").textContent=u.name;
+  $("home-ava").textContent=(user.name||"?")[0].toUpperCase();
+  $("prof-ava").textContent=(user.name||"?")[0].toUpperCase();
+  $("prof-name").textContent=user.name;
   $("prof-title").textContent=title? (title+" · Grandmaster") : "";
   $("prof-title").classList.toggle("gm-title", !!title);
-  $("prof-email").textContent=u.email||(u.guest?"Guest":"");
-  $("name-input").value=u.name||"";
+  $("prof-email").textContent=user.email||(user.guest?"Guest":"");
+  $("name-input").value=user.name||"";
   $("rating-pill").classList.toggle("gm",!!title);
   $("rating-pill").textContent = title ? (title+" "+ratings.blitz) : String(ratings.blitz);
-  refreshStats(); applyTheme(); show("home");
-  // Pull server profile (name + champion) if online
+  refreshStats();
+  applyTheme();
+  fillLB();
+  show("home");
+
   try{
-    if(fbReady&&fbDb&&u.uid&&!u.guest){
-      fbDb.ref("knightline/users/"+u.uid).once("value").then(function(snap){
+    if(fbReady&&fbDb&&user.uid&&!user.guest){
+      fbDb.ref("knightline/users/"+user.uid).once("value").then(function(snap){
+        if(!user || user.uid !== u.uid) return;
         const d = snap.val()||{};
         if(d.displayName && d.displayName.length>=3){
-          u.name = d.displayName;
           user.name = d.displayName;
-          try{ localStorage.setItem("kl2_name_"+u.uid, d.displayName); }catch(e){}
+          try{ localStorage.setItem("kl2_name_"+user.uid, d.displayName); }catch(e){}
           $("prof-name").textContent=d.displayName;
           $("name-input").value=d.displayName;
           $("greet").textContent="Hey, "+d.displayName.split(" ")[0];
           $("home-ava").textContent=d.displayName[0].toUpperCase();
           $("prof-ava").textContent=d.displayName[0].toUpperCase();
         }
+        if(typeof d.materials === "number" && d.materials > materials){
+          materials = d.materials;
+          try{ localStorage.setItem("kl2_mat_"+user.uid, String(materials)); }catch(e){}
+          refreshStats();
+        }
+        if(typeof d.rating === "number" && d.rating > ratings.blitz){
+          ratings.blitz = d.rating;
+          try{ localStorage.setItem("kl2_ratings_"+user.uid, JSON.stringify(ratings)); }catch(e){}
+          refreshStats();
+        }
         if(d.champion){
-          try{ localStorage.setItem("kl2_champ_"+u.uid,"1"); }catch(e){}
+          try{ localStorage.setItem("kl2_champ_"+user.uid,"1"); }catch(e){}
           user.champion = true;
           applyOwnerPerks(user);
           refreshStats();
@@ -1636,155 +1638,149 @@ function enterApp(u){
       }).catch(function(){});
     }
   }catch(e){}
+
   try{
-    if(fbReady&&fbDb&&u.uid&&!u.guest){
-      fbDb.ref("knightline/users/"+u.uid).update({name:u.name,displayName:u.name,email:u.email||"",rating:ratings.blitz,title:title||"",materials,champion:!!u.champion||isOwnerAccount(u),last:Date.now()});
+    if(fbReady&&fbDb&&user.uid&&!user.guest){
+      fbDb.ref("knightline/users/"+user.uid).update({
+        name:user.name,
+        displayName:user.name,
+        email:user.email||"",
+        rating:ratings.blitz,
+        title:title||"",
+        materials,
+        champion:!!user.champion||isOwnerAccount(user),
+        last:Date.now()
+      }).catch(function(){});
     }
   }catch(e){}
 }
 
+function formatAuthError(err){
+  const code = (err && err.code) || "";
+  const msg = (err && err.message) || "";
+  if(code === "auth/account-exists-with-different-credential") return "Account exists with another sign-in method.";
+  if(code === "auth/web-storage-unsupported") return "Browser blocked login storage. Disable private mode or try Chrome.";
+  if(code === "auth/operation-not-allowed") return "Google sign-in is disabled in Firebase Console.";
+  if(code === "auth/unauthorized-domain") return "Add " + location.hostname + " to Firebase Authorized domains.";
+  if(code === "auth/network-request-failed") return "Network error while contacting Google or Firebase.";
+  if(code === "auth/popup-closed-by-user") return "Sign-in window closed before completing.";
+  return msg || "Sign-in failed.";
+}
+
 function wire(){
+  const savedTheme = localStorage.getItem("kl2_theme");
+  if(savedTheme && THEMES[savedTheme]) boardTheme = savedTheme;
+  applyTheme();
   initFirebase();
   initSF();
-  applyTheme();
   fillLearn();
   fillLive();
   fillLB();
 
-  // ---- Google / Firebase auth (robust) ----
-  // IMPORTANT: getRedirectResult must run once on load.
-  // Do NOT treat empty result as failure — only real Firebase errors.
-  let authResolved = false;
-  function finishGoogleUser(fu, source){
-    if(!fu || authResolved) return;
-    authResolved = true;
-    try {
-      sessionStorage.removeItem("kl_google_pending");
-      localStorage.removeItem("kl2_user");
-      if(fu.email) localStorage.setItem("kl2_last_email", fu.email);
-      
-    } catch(e){}
-    enterApp({
+  let booted = false;
+  function handleFirebaseUser(fu, source){
+    if(!fu) return;
+    booted = true;
+    try{ sessionStorage.removeItem("kl_google_pending"); }catch(e){}
+    const nextUser = {
       uid: fu.uid,
-      name: fu.displayName || (fu.email || "Player").split("@")[0],
+      name: fu.displayName || (fu.email ? fu.email.split("@")[0] : "Player"),
       email: fu.email || "",
       guest: false
-    });
-    try { toast("Signed in"); } catch(e){}
-    console.log("[auth] signed in via", source, fu.email);
+    };
+    const isNew = !user || user.uid !== nextUser.uid || user.guest;
+    enterApp(nextUser);
+    if(isNew) toast("Signed in");
+    console.log("[auth] active via", source, fu.email || fu.uid);
   }
 
   if(fbAuth){
-    try { fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch(e){}
+    try{ fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); }catch(e){}
 
-    // 1) Redirect result (mobile Google return)
     fbAuth.getRedirectResult()
       .then(function(res){
+        try{ sessionStorage.removeItem("kl_google_pending"); }catch(e){}
         if(res && res.user){
-          finishGoogleUser(res.user, "redirectResult");
-          return;
+          handleFirebaseUser(res.user, "redirectResult");
         }
-        // Empty result is normal on normal page loads — not an error
-        try { sessionStorage.removeItem("kl_google_pending"); } catch(e){}
       })
       .catch(function(err){
+        try{ sessionStorage.removeItem("kl_google_pending"); }catch(e){}
+        signingIn = false;
         console.error("[auth] redirectResult error", err);
-        var code = (err && err.code) || "";
-        var msg = (err && err.message) || "Sign-in error";
-        // Only show real errors
-        if(code === "auth/account-exists-with-different-credential"){
-          $("auth-status").textContent = "Account exists with another sign-in method.";
-        } else if(code === "auth/web-storage-unsupported"){
-          $("auth-status").textContent = "Browser blocked login storage. Turn off private mode / strict tracking, or try another browser.";
-        } else if(code === "auth/operation-not-allowed"){
-          $("auth-status").textContent = "Google provider is disabled in Firebase console.";
-        } else if(code === "auth/unauthorized-domain"){
-          $("auth-status").textContent = "Domain not authorized in Firebase: " + location.hostname;
-        } else if(code && code !== "auth/popup-closed-by-user"){
-          $("auth-status").textContent = msg;
-        }
-        try { sessionStorage.removeItem("kl_google_pending"); } catch(e){}
+        setAuthStatus(formatAuthError(err));
       });
 
-    // 2) Auth state (also covers redirect + persistence)
     fbAuth.onAuthStateChanged(function(fu){
-      if(fu) finishGoogleUser(fu, "onAuthStateChanged");
+      if(fu){
+        handleFirebaseUser(fu, "onAuthStateChanged");
+      } else if(!signingIn){
+        const guest = loadGuestLocal();
+        if(guest && !booted){
+          booted = true;
+          enterApp(guest);
+        }
+      }
     });
-
-    // 3) If already logged in (persistence)
-    if(fbAuth.currentUser) finishGoogleUser(fbAuth.currentUser, "currentUser");
+  } else {
+    const guest = loadGuestLocal();
+    if(guest){
+      booted = true;
+      enterApp(guest);
+    }
   }
 
-  // Guest restore only if no Google user after a short wait
-  setTimeout(function(){
-    if(authResolved || (user && !user.guest)) return;
-    if(fbAuth && fbAuth.currentUser){
-      finishGoogleUser(fbAuth.currentUser, "delayedCurrentUser");
-      return;
-    }
-    try {
-      var saved = loadLocal();
-      if(saved && saved.guest) enterApp(saved);
-    } catch(e){}
-  }, 800);
-
   $("btn-google").onclick = function(){
-    $("auth-status").textContent = "Opening Google…";
+    if(signingIn) return;
+    setAuthStatus("Opening Google sign-in…");
     if(!initFirebase() || !fbAuth){
-      $("auth-status").textContent = "Firebase not ready.";
+      setAuthStatus("Firebase failed to initialize. Check connection and script tags.");
       return;
     }
-    try {
-      localStorage.removeItem("kl2_user");
-      sessionStorage.setItem("kl_google_pending", "1");
-    } catch(e){}
-    user = null;
-    authResolved = false;
+    signingIn = true;
+    try{ sessionStorage.setItem("kl_google_pending", "1"); }catch(e){}
 
-    var provider = new firebase.auth.GoogleAuthProvider();
+    const provider = new firebase.auth.GoogleAuthProvider();
     provider.addScope("profile");
     provider.addScope("email");
     provider.setCustomParameters({ prompt: "select_account" });
 
-    // Prefer POPUP first (keeps session on same page — more reliable when redirect drops the result)
-    // If popup blocked → fall back to redirect
     fbAuth.signInWithPopup(provider)
       .then(function(res){
-        if(res && res.user) finishGoogleUser(res.user, "popup");
+        signingIn = false;
+        if(res && res.user){
+          handleFirebaseUser(res.user, "popup");
+        } else if(fbAuth.currentUser){
+          handleFirebaseUser(fbAuth.currentUser, "popupCurrentUser");
+        }
       })
       .catch(function(err){
-        var code = (err && err.code) || "";
-        var msg = (err && err.message) || "";
-        console.error("[auth] popup", code, msg);
-        if(code === "auth/popup-blocked" || code === "auth/popup-closed-by-user" || /popup|blocked/i.test(msg+code)){
-          $("auth-status").textContent = "Popup blocked — switching to redirect…";
+        const code = (err && err.code) || "";
+        console.error("[auth] signInWithPopup error", code, err);
+        if(code === "auth/popup-blocked"){
+          setAuthStatus("Popup blocked — redirecting to Google…");
           fbAuth.signInWithRedirect(provider).catch(function(e2){
-            $("auth-status").textContent = (e2 && e2.message) || "Redirect failed.";
-            console.error("[auth] redirect start", e2);
+            signingIn = false;
+            try{ sessionStorage.removeItem("kl_google_pending"); }catch(e){}
+            setAuthStatus(formatAuthError(e2));
           });
-        } else if(code === "auth/unauthorized-domain"){
-          $("auth-status").textContent = "Add this domain in Firebase Authorized domains: " + location.hostname;
-        } else if(code === "auth/operation-not-allowed"){
-          $("auth-status").textContent = "Enable Google in Firebase → Authentication → Sign-in method.";
-        } else if(code === "auth/web-storage-unsupported"){
-          $("auth-status").textContent = "Storage blocked. Disable private mode and try Chrome.";
-        } else {
-          // Last resort: redirect
-          $("auth-status").textContent = "Trying redirect login…";
-          fbAuth.signInWithRedirect(provider).catch(function(e2){
-            $("auth-status").textContent = msg || (e2 && e2.message) || "Google sign-in failed";
-          });
+          return;
         }
+        signingIn = false;
+        try{ sessionStorage.removeItem("kl_google_pending"); }catch(e){}
+        setAuthStatus(formatAuthError(err));
       });
   };
 
   $("btn-guest").onclick = function(){
-    var name = GUEST_NAMES[Math.floor(Math.random()*GUEST_NAMES.length)] + Math.floor(Math.random()*90);
-    enterApp({uid:"guest_"+Math.random().toString(36).slice(2,8), name:name, email:"", guest:true});
+    signingIn = false;
+    setAuthStatus("");
+    const name = GUEST_NAMES[Math.floor(Math.random()*GUEST_NAMES.length)] + Math.floor(Math.random()*90);
+    const gUser = {uid:"guest_"+Math.random().toString(36).slice(2,8), name:name, email:"", guest:true};
+    try{ localStorage.setItem("kl2_user", JSON.stringify(gUser)); }catch(e){}
+    enterApp(gUser);
   };
 
-  
-  // Champion unlock — password blue123
   $("btn-unlock").onclick=function(){
     $("unlock-err").textContent="";
     $("unlock-input").value="";
@@ -1793,7 +1789,7 @@ function wire(){
   };
   $("unlock-close").onclick=function(){ $("unlock-overlay").classList.remove("on"); };
   $("unlock-go").onclick=function(){
-    var pw = ($("unlock-input").value||"").trim();
+    const pw = ($("unlock-input").value||"").trim();
     if(pw !== "blue123"){
       $("unlock-err").textContent="Wrong password";
       return;
@@ -1805,7 +1801,6 @@ function wire(){
     user.champion = true;
     try{
       localStorage.setItem("kl2_champ_"+user.uid, "1");
-      // Only seed once — never wipe earned materials on re-unlock
       if(localStorage.getItem("kl2_champ_seeded_"+user.uid)!=="1"){
         localStorage.removeItem("kl2_champ_mat_"+user.uid);
         localStorage.removeItem("kl2_champ_rt_"+user.uid);
@@ -1814,17 +1809,18 @@ function wire(){
     applyOwnerPerks(user);
     saveLocal();
     refreshStats();
+    fillLB();
     $("prof-title").textContent = "GM · Grandmaster";
     $("prof-title").classList.add("gm-title");
     $("rating-pill").classList.add("gm");
     $("unlock-overlay").classList.remove("on");
     toast("Champion unlocked — GM active");
     try{
-      if(fbReady&&fbDb&&user.uid){
+      if(fbReady&&fbDb&&user.uid&&!user.guest){
         fbDb.ref("knightline/users/"+user.uid).update({
           champion:true, title:"GM", materials:materials, rating:ratings.blitz,
           displayName:user.name, name:user.name, last:Date.now()
-        });
+        }).catch(function(){});
       }
     }catch(e){}
   };
@@ -1832,20 +1828,35 @@ function wire(){
     if(e.key==="Enter") $("unlock-go").click();
   });
 
-  $("btn-signout").onclick=()=>{
+  $("btn-signout").onclick=function(){
+    const uid = user && user.uid;
     user=null;
     title="";
     materials=100;
     ratings={blitz:1200,rapid:1200,bullet:1200,puzzle:1000};
     stats={games:0,wins:0,losses:0,draws:0};
-    try{localStorage.removeItem("kl2_user")}catch(e){}
-    // DO NOT remove kl2_champ_{uid} — that stays with the account that unlocked
-    try{if(fbAuth) fbAuth.signOut()}catch(e){}
-    try{ refreshStats(); }catch(e){}
+    signingIn=false;
+    setAuthStatus("");
+    try{
+      localStorage.removeItem("kl2_user");
+      if(uid && String(uid).startsWith("guest_")){
+        localStorage.removeItem("kl2_ratings_"+uid);
+        localStorage.removeItem("kl2_stats_"+uid);
+        localStorage.removeItem("kl2_mat_"+uid);
+        localStorage.removeItem("kl2_title_"+uid);
+      }
+    }catch(e){}
+    if(fbAuth){
+      fbAuth.signOut().catch(function(){});
+    }
+    refreshStats();
+    fillLB();
     show("auth");
     toast("Signed out");
   };
-  $("btn-save-name").onclick=()=>{
+
+  $("btn-save-name").onclick=function(){
+    if(!user) return;
     const n=($("name-input").value||"").trim().slice(0,20);
     if(n.length<3){toast("Name min 3 characters");return}
     user.name=n;
@@ -1858,7 +1869,7 @@ function wire(){
     toast("Name saved");
     try{
       if(fbReady&&fbDb&&user.uid&&!user.guest){
-        fbDb.ref("knightline/users/"+user.uid).update({displayName:n,name:n,last:Date.now()});
+        fbDb.ref("knightline/users/"+user.uid).update({displayName:n,name:n,last:Date.now()}).catch(function(){});
       }
     }catch(e){}
   };
@@ -1875,12 +1886,10 @@ function wire(){
   $("game-back").onclick=()=>{
     if(game && !game.over && (game.mode==="private"||game.mode==="public"||game.online)){
       if(!confirm("Leave game? Your opponent will win.")) return;
-      // Opponent wins
+      const rid = game.roomId;
       try{
-        if(fbReady&&fbDb&&game.roomId&&user){
-          var oppUid = null;
-          // mark us as loser, other wins
-          fbDb.ref("knightline/rooms/"+game.roomId).update({
+        if(fbReady&&fbDb&&rid&&user){
+          fbDb.ref("knightline/rooms/"+rid).update({
             status:"ended",
             public:false,
             endReason: (user.name||"Player")+" left the game",
@@ -1891,7 +1900,7 @@ function wire(){
         }
       }catch(e){}
       endGame("loss", "You left the game");
-      setTimeout(function(){ try{ if(game&&game.roomId) fbDb.ref("knightline/rooms/"+game.roomId).remove(); }catch(e){} }, 2500);
+      setTimeout(function(){ try{ if(rid) fbDb.ref("knightline/rooms/"+rid).remove(); }catch(e){} }, 2500);
       clearRoomListener();
       stopClocks(); game=null; spectatorMode=false;
       return;
@@ -1915,7 +1924,7 @@ function wire(){
   $("btn-ai").onclick=function(){ startGame({mode:"ai",tc:selectedTc,aiLevel:aiLevel,stake:0,color:(Math.random()<0.5?"w":"b")}); toast("Practice vs computer"); };
   $("btn-local").onclick=()=>startGame({mode:"local",tc:"0|0",color:"w",stake:0});
   $("btn-create-private").onclick=createPrivateRoom;
-  $("btn-public").onclick=()=>{ show("rooms"); loadPublicRooms(); };
+  $("btn-public").onclick=function(){ show("rooms"); loadPublicRooms(); };
   $("btn-join-code").onclick=()=>{$("join-input").value="";$("join-overlay").classList.add("on")};
   $("code-close").onclick=()=>$("code-overlay").classList.remove("on");
   $("code-start").onclick=()=>{
@@ -1927,7 +1936,6 @@ function wire(){
   $("join-go").onclick=()=>{const c=$("join-input").value.trim();$("join-overlay").classList.remove("on");if(!c){toast("Enter a code");return;}joinRoom(c)};
   $("rooms-refresh").onclick=loadPublicRooms;
   $("rooms-create").onclick=function(){ publishPublicRoom(); };
-  $("btn-public").onclick=function(){ show("rooms"); loadPublicRooms(); };
 
   $("btn-resign").onclick=()=>{if(game&&!game.over&&confirm("Resign?")) endGame("loss","Resignation")};
   $("btn-draw").onclick=()=>toast("Draw offer sent");
