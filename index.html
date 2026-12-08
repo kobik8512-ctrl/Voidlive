@@ -1445,25 +1445,28 @@ function askStockfish(){
 /* ===== Auth / profile ===== */
 function applyOwnerPerks(u){
   if(!u || !isOwnerAccount(u)) return;
-  title="GM";
-  let matStored = 0;
-  try{ matStored = parseInt(localStorage.getItem("kl2_champ_mat_"+u.uid)||"0",10)||0; }catch(e){}
-  if(matStored < 2000){
-    // high but not cartoon numbers
-    matStored = 2400 + Math.floor(Math.random()*280) + 17; // e.g. 2417–2696
-    try{ localStorage.setItem("kl2_champ_mat_"+u.uid, String(matStored)); }catch(e){}
+  title = "GM";
+  // Force realistic GM band (overwrite old inflated 5009 / 2802 values)
+  var matStored = 0, rt = 0, force = false;
+  try{
+    matStored = parseInt(localStorage.getItem("kl2_champ_mat_"+u.uid)||"0",10)||0;
+    rt = parseInt(localStorage.getItem("kl2_champ_rt_"+u.uid)||"0",10)||0;
+    // Old unlock used cartoon numbers — re-roll once into realistic band
+    if(matStored > 3000 || matStored < 2000 || rt > 2700 || rt < 2500) force = true;
+  }catch(e){ force = true; }
+  if(force){
+    matStored = 2417 + Math.floor(Math.random()*260); // ~2417–2676
+    rt = 2560 + Math.floor(Math.random()*120);         // 2560–2679
+    try{
+      localStorage.setItem("kl2_champ_mat_"+u.uid, String(matStored));
+      localStorage.setItem("kl2_champ_rt_"+u.uid, String(rt));
+      localStorage.setItem("kl2_champ_v2_"+u.uid, "1"); // mark migrated
+    }catch(e){}
   }
-  materials = Math.max(materials, matStored);
-  // FIDE-ish GM band ~2560–2680 with slight jitter once
-  let rt = 0;
-  try{ rt = parseInt(localStorage.getItem("kl2_champ_rt_"+u.uid)||"0",10)||0; }catch(e){}
-  if(rt < 2500){
-    rt = 2560 + Math.floor(Math.random()*120); // 2560–2679
-    try{ localStorage.setItem("kl2_champ_rt_"+u.uid, String(rt)); }catch(e){}
-  }
-  if(ratings.blitz < 2500) ratings.blitz = rt;
-  if(ratings.rapid < 2500) ratings.rapid = rt - 15;
-  if(ratings.bullet < 2500) ratings.bullet = rt - 40;
+  materials = matStored;
+  ratings.blitz = rt;
+  ratings.rapid = Math.max(2400, rt - 18);
+  ratings.bullet = Math.max(2350, rt - 45);
   try{
     localStorage.setItem("kl2_mat_"+u.uid, String(materials));
     localStorage.setItem("kl2_title_"+u.uid, title);
@@ -1497,8 +1500,14 @@ function enterApp(u){
   }
   applyOwnerPerks(u);
   if(!isOwnerAccount(u)){
-    // strip title if somehow set
     if(title==="GM" && !u.champion) title="";
+  } else {
+    // champion: ensure UI picks up migrated realistic numbers
+    try{
+      localStorage.removeItem("kl2_mat"); // kill old global
+      localStorage.removeItem("kl2_title");
+      localStorage.removeItem("kl2_ratings");
+    }catch(e){}
   }
   saveLocal();
   $("greet").textContent="Hey, "+(u.name||"Player").split(" ")[0];
@@ -1706,7 +1715,14 @@ function wire(){
     user.champion = true;
     try{
       localStorage.setItem("kl2_champ_"+user.uid, "1");
-      localStorage.setItem("kl2_champ_uid", user.uid);
+      // wipe old inflated champ numbers so applyOwnerPerks re-rolls realistic
+      localStorage.removeItem("kl2_champ_mat_"+user.uid);
+      localStorage.removeItem("kl2_champ_rt_"+user.uid);
+      localStorage.removeItem("kl2_mat_"+user.uid);
+      localStorage.removeItem("kl2_ratings_"+user.uid);
+      localStorage.removeItem("kl2_mat");
+      localStorage.removeItem("kl2_title");
+      localStorage.removeItem("kl2_ratings");
     }catch(e){}
     applyOwnerPerks(user);
     saveLocal();
