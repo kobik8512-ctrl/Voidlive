@@ -264,8 +264,7 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
       <button id="btn-resign">Resign</button>
       <button id="btn-draw">Draw</button>
       <button id="btn-flip">Flip</button>
-      <button id="btn-hint">Hint</button>
-    </div>
+          </div>
   </div>
 </div>
 
@@ -731,7 +730,7 @@ function redraw(){
   updateMats();
 }
 function onSq(r,c){
-  if(!game||game.over) return;
+  if(!game||game.over||game._applyingRemote) return;
   if(game.watch||spectatorMode) return;
   // Online: only your turn
   if(game.mode!=="local" && game.state.turn!==game.humanColor){
@@ -800,6 +799,7 @@ function applyMoveLocal(move, fromRemote){
 async function doMove(m){
   if(!game||game.over) return;
   if(game.watch || spectatorMode){ toast("Spectating — view only"); return; }
+  if(game._applyingRemote){ return; }
   // Strict turn lock for online/AI/private/public
   if(game.mode!=="local" && game.state.turn!==game.humanColor && !game._skipPush){
     toast("Wait for opponent"); return;
@@ -1024,12 +1024,21 @@ let roomUnsub = null;
 let spectatorMode = false;
 
 function clearRoomListener(){
-  try{ if(roomUnsub){ roomUnsub(); roomUnsub=null; } }catch(e){}
+  try{
+    if(typeof roomUnsub === "function"){ roomUnsub(); }
+  }catch(e){}
+  roomUnsub = null;
+  try{
+    if(game && game._roomRef && game._roomCb){
+      game._roomRef.off("value", game._roomCb);
+      game._roomRef = null;
+      game._roomCb = null;
+    }
+  }catch(e){}
 }
 
 
 function fenOf(state){
-  // Minimal FEN for sync (board + turn)
   try{
     var rows=[];
     for(var r=0;r<8;r++){
@@ -1042,7 +1051,11 @@ function fenOf(state){
       if(empty) line+=empty;
       rows.push(line);
     }
-    return rows.join("/")+" "+state.turn+" - - 0 1";
+    var castling = state.castling || "-";
+    if(!castling) castling = "-";
+    var ep = state.ep || "-";
+    if(!ep) ep = "-";
+    return rows.join("/")+" "+state.turn+" "+castling+" "+ep+" "+(state.half||0)+" "+(state.full||1);
   }catch(e){ return null; }
 }
 function updateClocksFromTurn(){ try{ updateClocks(); }catch(e){} }
@@ -1192,9 +1205,14 @@ function startOnlineGame(code, room, asHost){
   });
   game.lastSyncKey = null;
   game.moveSeq = 0;
-  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
+  game._applyingRemote = false;
+
+  var ref = fbDb.ref("knightline/rooms/"+code);
+  var cb = function(snap){
     var r = snap.val();
     if(!r || !game || game.over) return;
+
+    // Game ended
     if(r.status==="ended"){
       if(game.over) return;
       if(r.leftBy && r.leftBy === user.uid) return;
@@ -1207,36 +1225,57 @@ function startOnlineGame(code, room, asHost){
       else endGame("loss", r.endReason||"Game over");
       return;
     }
-    // Ignore our own writes
-    if(r.lastBy === user.uid) {
-      if(typeof r.seq === "number") game.moveSeq = Math.max(game.moveSeq||0, r.seq);
+
+    var seq = typeof r.seq === "number" ? r.seq : 0;
+
+    // Echo of our own move — just align seq, do NOT reload board (avoids reset)
+    if(r.lastBy && r.lastBy === user.uid){
+      if(seq > (game.moveSeq||0)) game.moveSeq = seq;
       return;
     }
-    var seq = typeof r.seq === "number" ? r.seq : 0;
+
+    // Nothing new
     if(seq <= (game.moveSeq||0)) return;
-    // Load full board from FEN (most reliable)
-    if(r.fen){
+    if(!r.fen) return;
+
+    // Apply opponent (or any remote) position from full FEN — single source of truth
+    try{
+      game._applyingRemote = true;
+      game.state = parseFen(r.fen);
+      game.moveSeq = seq;
+      game.lastSyncKey = String(seq)+"_"+(r.lastBy||"");
+      if(Array.isArray(r.history)) game.history = r.history;
+      if(Array.isArray(r.moves)) game.moves = r.moves;
+      if(r.lastMove){
+        game.last = {fr:+r.lastMove.fr, fc:+r.lastMove.fc, tr:+r.lastMove.tr, tc:+r.lastMove.tc};
+      }
+      game.sel = null;
+      game.legal = [];
       try{
-        game.state = parseFen(r.fen);
-        game.moveSeq = seq;
-        game.lastSyncKey = String(seq)+"_"+r.lastBy;
-        if(r.history) game.history = r.history;
-        if(r.moves) game.moves = r.moves;
-        if(r.lastMove) game.last = {fr:+r.lastMove.fr,fc:+r.lastMove.fc,tr:+r.lastMove.tr,tc:+r.lastMove.tc};
-        game.sel = null;
         $("move-list").innerHTML = (game.history||[]).map(function(h,i){
-          return (i%2===0?((i/2|0)+1+". "):"")+'<span class="'+(h.cls||'')+'">'+(h.san||h)+'</span>';
+          var cls = (h && h.cls) ? h.cls : "";
+          var san = (h && h.san) ? h.san : h;
+          return (i%2===0?((i/2|0)+1+". "):"")+'<span class="'+cls+'">'+san+'</span>';
         }).join(" ");
-        redraw();
-        updateClocks();
-        var res = resultCheck();
-        if(res) endGame(res.result, res.reason);
-      }catch(e){ console.error("fen sync", e); }
-    } else if(r.lastMove){
-      try{ applyRemoteMove(r.lastMove); game.moveSeq = seq; }catch(e){ console.error(e); }
+      }catch(e){}
+      redraw();
+      updateClocks();
+      var res = resultCheck();
+      if(res) endGame(res.result, res.reason);
+    }catch(e){
+      console.error("fen sync", e);
+    }finally{
+      game._applyingRemote = false;
     }
-  });
+  };
+  ref.on("value", cb);
+  game._roomRef = ref;
+  game._roomCb = cb;
+  roomUnsub = function(){
+    try{ ref.off("value", cb); }catch(e){}
+  };
 }
+
 
 function startWatchGame(code, room){
   clearRoomListener();
@@ -1251,32 +1290,44 @@ function startWatchGame(code, room){
     oppRating: room.guestRating||1200,
     roomId: code,
     online: true,
-    watch: true,
-    hostName: room.host||"White"
+    watch: true
   });
-  // Override names for spectator
   try{
     $("opp-name").innerHTML = "<b>"+(room.host||"White")+"</b> vs <b>"+(room.guest||"Black")+"</b>";
   }catch(e){}
-  roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
+  game.moveSeq = 0;
+  var ref = fbDb.ref("knightline/rooms/"+code);
+  var cb = function(snap){
     var r = snap.val();
     if(!r || !game) return;
-    if(r.fen){
-      try{ game.state = parseFen(r.fen); game.moves = r.moves||[]; redraw(); }catch(e){}
+    var seq = typeof r.seq === "number" ? r.seq : 0;
+    if(r.fen && seq >= (game.moveSeq||0)){
+      try{
+        game.state = parseFen(r.fen);
+        game.moveSeq = seq;
+        game.moves = r.moves||[];
+        if(r.history) game.history = r.history;
+        redraw();
+      }catch(e){}
     }
     if(r.status==="ended"){
       toast("Game ended: "+(r.endReason||""));
     }
-  });
+  };
+  ref.on("value", cb);
+  game._roomRef = ref;
+  game._roomCb = cb;
+  roomUnsub = function(){ try{ ref.off("value", cb); }catch(e){} };
 }
 
+
 function pushOnlineMove(fr,fc,tr,tc,promo){
-  if(!game || !game.roomId || spectatorMode || game._skipPush) return;
+  if(!game || !game.roomId || spectatorMode || game._skipPush || game._applyingRemote) return;
   if(!fbReady||!fbDb||!user) return;
   var fen = fenOf(game.state);
+  if(!fen) return;
   var seq = game.moveSeq || 1;
-  // Full board state so opponent can load exact position
-  fbDb.ref("knightline/rooms/"+game.roomId).update({
+  var payload = {
     fen: fen,
     moves: game.moves || [],
     history: game.history || [],
@@ -1284,10 +1335,12 @@ function pushOnlineMove(fr,fc,tr,tc,promo){
     seq: seq,
     lastBy: user.uid,
     lastMove: {fr:+fr,fc:+fc,tr:+tr,tc:+tc,promo:promo||null},
+    status: "playing",
     at: Date.now()
-  }).catch(function(e){
+  };
+  fbDb.ref("knightline/rooms/"+game.roomId).update(payload).catch(function(e){
     console.error(e);
-    toast("Move failed to sync — check connection / Firebase rules");
+    toast("Move failed to sync — check connection");
   });
 }
 
@@ -1970,7 +2023,6 @@ function wire(){
   $("btn-resign").onclick=()=>{if(game&&!game.over&&confirm("Resign?")) endGame("loss","Resignation")};
   $("btn-draw").onclick=()=>toast("Draw offer sent");
   $("btn-flip").onclick=()=>{flipped=!flipped;redraw()};
-  $("btn-hint").onclick=()=>{if(!game||game.over)return;const m=aiMove(game.state,4);if(m){game.sel={r:m.fr,c:m.fc};game.legal=[m];redraw();toast("Hint highlighted")}};
   $("sf-assist").onclick=askStockfish;
 
   $("puzzle-next").onclick=()=>loadPuzzle(pzIdx+1);
