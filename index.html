@@ -71,7 +71,7 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
 .clock.active{border-color:var(--good);color:var(--good)}
 .clock.low{border-color:var(--bad);color:var(--bad)}
 .player-line{font-size:.78rem;color:var(--muted)}.player-line b{color:var(--text)}
-.title-tag{font-size:.65rem;font-weight:900;color:#e11d48;margin-right:4px}
+.title-tag{font-size:.7rem;font-weight:900;color:#fff;background:#e11d48;padding:1px 6px;border-radius:5px;margin-right:6px}
 .gm-title{color:#e11d48!important;font-weight:900}
 .rating-pill.gm,.pill.gm{color:#e11d48;border-color:rgba(225,29,72,.45);background:rgba(225,29,72,.12)}
 #prof-title.gm-title{color:#e11d48}
@@ -124,6 +124,19 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
 .promo-box{background:var(--panel);border-radius:16px;padding:14px;display:flex;gap:8px}
 .promo-box button{font-size:2rem;width:56px;height:56px;background:var(--card);border-radius:12px;border:1px solid var(--border)}
 .live-detail .board-mini{width:100%;max-width:320px;margin:12px auto;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border-radius:8px;overflow:hidden}
+
+.sq.check{box-shadow:inset 0 0 0 3px #ef4444, inset 0 0 24px rgba(239,68,68,.45)}
+.sq.mate{box-shadow:inset 0 0 0 4px #dc2626, inset 0 0 32px rgba(220,38,38,.65); animation:matepulse 0.7s ease-in-out infinite alternate}
+@keyframes matepulse{from{filter:brightness(1)}to{filter:brightness(1.15)}}
+.gm-badge{
+  display:inline-flex;align-items:center;gap:4px;
+  background:linear-gradient(135deg,#9f1239,#e11d48);
+  color:#fff;font-weight:900;font-size:.7rem;letter-spacing:.04em;
+  padding:2px 8px;border-radius:6px;margin-right:6px;
+  box-shadow:0 0 12px rgba(225,29,72,.45);
+}
+#prof-title.gm-title{font-size:1.05rem;text-shadow:0 0 18px rgba(225,29,72,.35)}
+.rating-pill.gm,.pill.gm{font-weight:900}
 </style>
 </head>
 <body>
@@ -619,6 +632,8 @@ function renderBoard(el,state,opts){
     if(opts.sel&&opts.sel.r===r&&opts.sel.c===c) sq.classList.add("sel");
     if(opts.last&&((opts.last.fr===r&&opts.last.fc===c)||(opts.last.tr===r&&opts.last.tc===c))) sq.classList.add("last");
     if(opts.hi&&opts.hi.r===r&&opts.hi.c===c) sq.classList.add("hi");
+    if(opts.checkSq && opts.checkSq.r===r && opts.checkSq.c===c) sq.classList.add("check");
+    if(opts.mateSq && opts.mateSq.r===r && opts.mateSq.c===c) sq.classList.add("mate");
     const mv=(opts.moves||[]).find(m=>m.tr===r&&m.tc===c);
     if(mv){ if(state.board[r][c]) sq.classList.add("cap"); else sq.classList.add("mv"); }
     if(opts.onClick) sq.onclick=()=>opts.onClick(r,c);
@@ -651,7 +666,7 @@ function startGame(cfg){
   $("game-tc-pill").textContent=game.tc==="0|0"?"∞":game.tc.replace("|","+");
   const ot=game.oppTitle?`<span class="title-tag">${game.oppTitle}</span>`:"";
   $("opp-name").innerHTML=ot+`<b>${game.oppName}</b> · ${game.oppRating}`;
-  const yt=title?`<span class="title-tag">${title}</span>`:"";
+  const yt=title?`<span class="gm-badge">${title}</span>`:"";
   $("you-name").innerHTML=yt+`<b>${user.name}</b> · ${ratings.blitz}`;
   $("move-list").textContent="";
   $("sf-banner").classList.remove("on");
@@ -660,7 +675,8 @@ function startGame(cfg){
   show("game-screen");
   updateMats(); updateClocks(); redraw();
   if(!game.unlim) startClock();
-  if(game.mode!=="local" && game.state.turn!==game.humanColor) setTimeout(doOpp,400);
+  // ONLY computer games auto-move — never private/public/online
+  if(game.mode==="ai" && game.state.turn!==game.humanColor) setTimeout(doOpp,400);
 }
 function updateMats(){
   if(!game) return;
@@ -698,7 +714,22 @@ function redraw(){
   if(!game) return;
   const legal=game.sel?genMoves(game.state,true).filter(m=>m.fr===game.sel.r&&m.fc===game.sel.c):[];
   game.legal=legal;
-  renderBoard($("board"),game.state,{flip:flipped,sel:game.sel,moves:legal,last:game.last,hi:game.sfHi,onClick:onSq});
+  var checkSq=null, mateSq=null;
+  try{
+    var white = game.state.turn==="w";
+    if(inCheck(game.state.board, white)){
+      var k = findK(game.state.board, white);
+      if(k){
+        var movesLeft = genMoves(game.state, true);
+        if(!movesLeft.length) mateSq = k;
+        else checkSq = k;
+      }
+    }
+  }catch(e){}
+  renderBoard($("board"),game.state,{
+    flip:flipped, sel:game.sel, moves:legal, last:game.last, hi:game.sfHi,
+    checkSq:checkSq, mateSq:mateSq, onClick:onSq
+  });
   updateMats();
 }
 function onSq(r,c){
@@ -800,34 +831,76 @@ function resultCheck(){
   return null;
 }
 function doOpp(){
-  if(!game||game.over||game.mode==="local") return;
-  const lvl=game.mode==="ai"?game.aiLevel:3;
-  const m=aiMove(game.state,lvl);
+  if(!game||game.over) return;
+  if(game.mode!=="ai") return; // never auto-play humans / online
+  if(game.state.turn===game.humanColor) return;
+  const m=aiMove(game.state, game.aiLevel||3);
   if(m) doMove(m);
+}
+function ratingDelta(win){
+  // Diminishing returns — climbing gets slower at higher ratings
+  var r = ratings.blitz||1000;
+  var base = win ? 18 : 14;
+  if(r >= 2400) base = win ? 6 : 8;
+  else if(r >= 2000) base = win ? 9 : 10;
+  else if(r >= 1600) base = win ? 12 : 12;
+  else if(r >= 1200) base = win ? 15 : 13;
+  var jitter = Math.floor(Math.random()*5);
+  return win ? (base + jitter) : (base + jitter);
+}
+function matDeltaOnResult(win, stake){
+  var st = stake||0;
+  if(win){
+    // small base earn + stake, not huge free piles
+    return st + (4 + Math.floor(Math.random()*5));
+  }
+  return -Math.min(materials, st + (2 + Math.floor(Math.random()*4)));
+}
+function closeRoomIfAny(reason){
+  if(!game || !game.roomId || !fbReady || !fbDb) return;
+  try{
+    fbDb.ref("knightline/rooms/"+game.roomId).update({
+      status: "ended",
+      public: false,
+      endReason: reason||"ended",
+      closedAt: Date.now()
+    });
+    // remove from list entirely after short delay
+    setTimeout(function(){
+      try{ fbDb.ref("knightline/rooms/"+game.roomId).remove(); }catch(e){}
+    }, 2000);
+  }catch(e){}
 }
 function endGame(result,reason){
   if(!game||game.over) return;
   game.over=true; stopClocks();
   stats.games++;
-  let delta=0, matDelta=0;
+  let delta=0, matD=0;
   const st=game.stake||0;
   if(result==="win"){
-    stats.wins++; delta=10+Math.floor(Math.random()*10); ratings.blitz+=delta;
-    matDelta=st; materials+=st;
+    stats.wins++;
+    delta = ratingDelta(true);
+    ratings.blitz = Math.min(3000, (ratings.blitz||1000)+delta);
+    matD = matDeltaOnResult(true, st);
+    materials = Math.max(0, materials + matD);
     burst("Victory","#22c55e");
     $("end-title").textContent="You won!";
-    $("end-sub").textContent=reason+(st?` · +${st} materials · +${delta} rating`:"");
+    $("end-sub").textContent=reason+" · +"+(matD)+" materials · +"+delta+" rating";
   } else if(result==="loss"){
-    stats.losses++; delta=8+Math.floor(Math.random()*10); ratings.blitz=Math.max(100,ratings.blitz-delta);
-    matDelta=-Math.min(st,materials); materials=Math.max(0,materials-st);
+    stats.losses++;
+    delta = ratingDelta(false);
+    ratings.blitz = Math.max(400, (ratings.blitz||1000)-delta);
+    matD = matDeltaOnResult(false, st);
+    materials = Math.max(0, materials + matD);
     burst("Defeat","#ef4444");
     $("end-title").textContent="Defeat";
-    $("end-sub").textContent=reason+(st?` · −${st} materials · −${delta} rating`:"");
+    $("end-sub").textContent=reason+" · "+(matD)+" materials · −"+delta+" rating";
   } else {
     stats.draws++;
     $("end-title").textContent="Draw";
     $("end-sub").textContent=reason;
   }
+  closeRoomIfAny(reason);
   saveLocal(); refreshStats();
   $("end-overlay").classList.add("on");
 }
@@ -896,7 +969,9 @@ function startSeek(){
 }
 function cancelSeek(){
   clearTimeout(seekTimer); clearInterval(seekPoll);
+  clearRoomListener();
   try{if(fbReady&&fbDb&&user) fbDb.ref("knightline/seeks/"+user.uid).remove()}catch(e){}
+  try{if(fbReady&&fbDb&&roomCode) fbDb.ref("knightline/rooms/"+roomCode).update({status:"ended",public:false,endReason:"cancelled"}).then(function(){ fbDb.ref("knightline/rooms/"+roomCode).remove(); });}catch(e){}
   show("play");
 }
 
@@ -1070,22 +1145,28 @@ function startOnlineGame(code, room, asHost){
     roomId: code,
     online: true
   });
-  // Live sync
+  // Live sync — apply opponent lastMove only (no full-board reset)
+  game.lastSyncKey = null;
   roomUnsub = fbDb.ref("knightline/rooms/"+code).on("value", function(snap){
     var r = snap.val();
-    if(!r || !game) return;
+    if(!r || !game || game.over) return;
     if(r.status==="ended"){
       if(!game.over) endGame(r.winnerUid===user.uid?"win":"loss", r.endReason||"Game over");
       return;
     }
-    if(r.fen && r.fen !== fenOf(game.state) && r.lastBy && r.lastBy !== user.uid){
-      // Apply opponent move by reloading fen
+    if(r.lastBy && r.lastBy !== user.uid && r.lastMove){
+      var key = (r.at||0)+"_"+r.lastBy+"_"+(r.lastMove.fr)+r.lastMove.fc+r.lastMove.tr+r.lastMove.tc;
+      if(game.lastSyncKey === key) return;
+      game.lastSyncKey = key;
       try{
-        game.state = parseFen(r.fen);
-        game.moves = r.moves || game.moves;
-        redraw();
-        updateClocksFromTurn();
-      }catch(e){ console.error(e); }
+        var lm = r.lastMove;
+        var mv = {fr:+lm.fr, fc:+lm.fc, tr:+lm.tr, tc:+lm.tc};
+        if(lm.promo) mv.promo = lm.promo;
+        // Apply without re-pushing online
+        game._skipPush = true;
+        doMove(mv);
+        game._skipPush = false;
+      }catch(e){ console.error(e); game._skipPush=false; }
     }
   });
 }
@@ -1123,7 +1204,7 @@ function startWatchGame(code, room){
 }
 
 function pushOnlineMove(fr,fc,tr,tc,promo){
-  if(!game || !game.roomId || spectatorMode) return;
+  if(!game || !game.roomId || spectatorMode || game._skipPush) return;
   if(!fbReady||!fbDb||!user) return;
   var fen = fenOf(game.state);
   fbDb.ref("knightline/rooms/"+game.roomId).update({
@@ -1146,7 +1227,12 @@ function loadPublicRooms(){
   fbDb.ref("knightline/rooms").limitToLast(40).once("value").then(function(snap){
     var val = snap.val()||{};
     var rooms = Object.entries(val).filter(function(e){
-      return e[1] && e[1].public;
+      var r=e[1];
+      if(!r || !r.public) return false;
+      if(r.status==="ended" || r.status==="closed") return false;
+      // hide stale open rooms older than 2 hours
+      if(r.at && (Date.now()-r.at)>7200000) return false;
+      return r.status==="open" || r.status==="playing";
     }).sort(function(a,b){ return (b[1].at||0)-(a[1].at||0); });
     if(!rooms.length){
       list.innerHTML = "<p style='text-align:center;color:var(--muted);padding:20px'>No public rooms — tap + Create</p>";
@@ -1360,17 +1446,24 @@ function askStockfish(){
 function applyOwnerPerks(u){
   if(!u || !isOwnerAccount(u)) return;
   title="GM";
-  // High but not round — last 2 digits random once, then sticky
   let matStored = 0;
   try{ matStored = parseInt(localStorage.getItem("kl2_champ_mat_"+u.uid)||"0",10)||0; }catch(e){}
-  if(matStored < 4000){
-    matStored = 5000 + Math.floor(Math.random()*90) + 7; // e.g. 5047..5096
+  if(matStored < 2000){
+    // high but not cartoon numbers
+    matStored = 2400 + Math.floor(Math.random()*280) + 17; // e.g. 2417–2696
     try{ localStorage.setItem("kl2_champ_mat_"+u.uid, String(matStored)); }catch(e){}
   }
   materials = Math.max(materials, matStored);
-  if(ratings.blitz < 2700) ratings.blitz = 2780 + Math.floor(Math.random()*17); // 2780-2796
-  if(ratings.rapid < 2700) ratings.rapid = 2750 + Math.floor(Math.random()*15);
-  if(ratings.bullet < 2700) ratings.bullet = 2720 + Math.floor(Math.random()*15);
+  // FIDE-ish GM band ~2560–2680 with slight jitter once
+  let rt = 0;
+  try{ rt = parseInt(localStorage.getItem("kl2_champ_rt_"+u.uid)||"0",10)||0; }catch(e){}
+  if(rt < 2500){
+    rt = 2560 + Math.floor(Math.random()*120); // 2560–2679
+    try{ localStorage.setItem("kl2_champ_rt_"+u.uid, String(rt)); }catch(e){}
+  }
+  if(ratings.blitz < 2500) ratings.blitz = rt;
+  if(ratings.rapid < 2500) ratings.rapid = rt - 15;
+  if(ratings.bullet < 2500) ratings.bullet = rt - 40;
   try{
     localStorage.setItem("kl2_mat_"+u.uid, String(materials));
     localStorage.setItem("kl2_title_"+u.uid, title);
@@ -1382,8 +1475,8 @@ function enterApp(u){
   user=u;
   // Always reset to defaults first so GM never leaks across accounts
   title = "";
-  materials = 100;
-  ratings = {blitz:1200, rapid:1200, bullet:1200, puzzle:1000};
+  materials = 50;  // beginner start
+  ratings = {blitz:800, rapid:800, bullet:800, puzzle:800};
   stats = {games:0, wins:0, losses:0, draws:0};
   try{
     if(u.uid){
@@ -1676,9 +1769,13 @@ function wire(){
     });
   });
   $("home-ava").onclick=()=>show("profile");
-  $("game-back").onclick=()=>{stopClocks();show("play")};
+  $("game-back").onclick=()=>{
+    if(game && game.roomId) closeRoomIfAny("left");
+    clearRoomListener();
+    stopClocks(); game=null; spectatorMode=false; show("play");
+  };
   $("live-back").onclick=()=>show("live");
-  $("end-ok").onclick=()=>{$("end-overlay").classList.remove("on");show("play")};
+  $("end-ok").onclick=()=>{$("end-overlay").classList.remove("on"); clearRoomListener(); spectatorMode=false; game=null; show("play")};
 
   $("tc-grid").onclick=e=>{const t=e.target.closest(".tc");if(!t)return;$("tc-grid").querySelectorAll(".tc").forEach(x=>x.classList.remove("active"));t.classList.add("active");selectedTc=t.getAttribute("data-tc")};
   $("stake-grid").onclick=e=>{const t=e.target.closest(".tc");if(!t)return;$("stake-grid").querySelectorAll(".tc").forEach(x=>x.classList.remove("active"));t.classList.add("active");stake=+t.getAttribute("data-stake")};
