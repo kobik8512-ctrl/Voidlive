@@ -211,11 +211,32 @@
         </div>
     </footer>
 
-    <!-- Promotion Modal -->
+    <!-- Promotion Modal (manual fallback) -->
     <div id="promo-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 max-w-xs w-full shadow-2xl text-center">
             <h3 class="text-sm font-bold text-white mb-3">Promote Pawn To:</h3>
             <div class="grid grid-cols-4 gap-2" id="promo-choices"></div>
+        </div>
+    </div>
+
+    <!-- End-game summary -->
+    <div id="summary-modal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-600 rounded-2xl p-4 max-w-sm w-full shadow-2xl">
+            <h3 class="text-lg font-black text-white text-center mb-1">Game Summary</h3>
+            <p id="summary-result" class="text-center text-sm text-emerald-300 font-semibold mb-3"></p>
+            <div class="grid grid-cols-2 gap-3 text-xs">
+                <div class="bg-slate-800 rounded-xl p-3 border border-slate-700">
+                    <div class="font-bold text-slate-200 mb-2 text-center">You</div>
+                    <div id="summary-you" class="space-y-1 text-slate-300"></div>
+                </div>
+                <div class="bg-slate-800 rounded-xl p-3 border border-slate-700">
+                    <div class="font-bold text-slate-200 mb-2 text-center">Opponent</div>
+                    <div id="summary-opp" class="space-y-1 text-slate-300"></div>
+                </div>
+            </div>
+            <button onclick="document.getElementById('summary-modal').classList.add('hidden')" class="mt-4 w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl">
+                Close
+            </button>
         </div>
     </div>
 
@@ -244,7 +265,9 @@ let currentSearchId = 0;
 let searchTimeoutId = null;
 let engineMode = 'loading'; // 'loading' | 'stockfish' | 'fallback'
 let playMode = 'balanced'; // 'balanced' | 'aggressive'
-let multipvLines = []; // for aggressive mode selection
+let multipvLines = [];
+let moveStats = []; // { side, label, symbol } for end summary
+let summaryShown = false;
 
 // ==========================================
 // 2. PIECE SVGs (same as original)
@@ -301,17 +324,17 @@ function setEngineStatus(text, colorClass) {
 }
 
 function setPlayMode(mode) {
-    playMode = mode;
+    playMode = mode === 'aggressive' ? 'aggressive' : 'balanced';
     const bal = document.getElementById('mode-balanced');
     const agg = document.getElementById('mode-aggressive');
-    if (mode === 'aggressive') {
+    if (!bal || !agg) return;
+    if (playMode === 'aggressive') {
         bal.className = 'flex-1 px-2 py-1.5 text-[11px] font-bold bg-slate-900 text-slate-300';
         agg.className = 'flex-1 px-2 py-1.5 text-[11px] font-bold bg-rose-600 text-white';
     } else {
         bal.className = 'flex-1 px-2 py-1.5 text-[11px] font-bold bg-emerald-600 text-white';
         agg.className = 'flex-1 px-2 py-1.5 text-[11px] font-bold bg-slate-900 text-slate-300';
     }
-    // Re-calculate with new style
     if (!isEditMode && !game.game_over()) triggerEngineCalculation();
 }
 
@@ -424,7 +447,6 @@ function initStockfish() {
                         return;
                     }
 
-                    // Aggressive mode: pick the most forcing line among top MultiPV candidates
                     if (playMode === 'aggressive' && multipvLines.length > 0) {
                         bestUci = pickAggressiveMove(multipvLines, bestUci);
                     }
@@ -443,11 +465,8 @@ function initStockfish() {
                     if (moveObj) {
                         const finalScore = window._lastSfScore || 0;
                         let tag = classifyFromMove(moveObj, finalScore);
-                        if (playMode === 'aggressive') {
-                            if (moveObj.san.includes('#')) tag = '💀 MATE IN 1 — FINISH HIM';
-                            else if (Math.abs(finalScore) >= 90000) tag = '💀 FORCED MATE — HUNTING';
-                            else if (moveObj.san.includes('+')) tag = '⚡ CHECK — KEEP ATTACKING';
-                            else tag = '⚡ MATE HUNT';
+                        if (playMode === 'aggressive' && !moveObj.san.includes('#') && Math.abs(finalScore) < 90000) {
+                            tag = moveObj.san.includes('+') ? '⚡ AGGRESSIVE CHECK' : '⚡ AGGRESSIVE STRIKE';
                         }
                         bestMoveCache = {
                             move:  moveObj,
@@ -665,12 +684,7 @@ function askStockfish() {
 
     try {
         stockfish.postMessage('ucinewgame');
-        // Aggressive: top 5 lines so we can pick the fastest mate / strongest attack
-        if (playMode === 'aggressive') {
-            stockfish.postMessage('setoption name MultiPV value 5');
-        } else {
-            stockfish.postMessage('setoption name MultiPV value 1');
-        }
+        stockfish.postMessage('setoption name MultiPV value ' + (playMode === 'aggressive' ? '5' : '1'));
         stockfish.postMessage('position fen ' + fen);
         stockfish.postMessage('go movetime ' + thinkMs);
     } catch (err) {
@@ -802,7 +816,6 @@ function fallbackMinimax() {
     else if (Math.abs(bestScore) >= 90000) tag = '💀 FORCED MATE FOUND!';
     else if (best.san.includes('+')) tag = '⚡ FORCING CHECK';
     else if (best.captured) tag = '⚔️ CAPTURE';
-    else if (playMode === 'aggressive') tag = '⚡ AGGRESSIVE STRIKE';
     else tag = '⚡ Fast mode';
 
     bestMoveCache = {
@@ -891,7 +904,7 @@ function renderBoard() {
             const piece = game.get(sqName);
             if (piece) {
                 const key = piece.color + piece.type.toUpperCase();
-                sqDiv.insertAdjacentHTML('beforeend', PIECE_SVGS[key]);
+                if (PIECE_SVGS[key]) sqDiv.insertAdjacentHTML('beforeend', PIECE_SVGS[key]);
             }
             if (!isEditMode && legalTargets.has(sqName)) {
                 const indicator = document.createElement('div');
@@ -921,8 +934,9 @@ function handleSquareClick(sqName) {
     const chosenMove = legalMovesForSelected.find(m => m.to === sqName);
     if (chosenMove) {
         if (chosenMove.flags.includes('p')) {
-            pendingPromotionMove = { from: chosenMove.from, to: chosenMove.to };
-            showPromotionModal(game.turn());
+            // Auto-pick the promotion piece that is best for mate / eval
+            const bestPromo = pickBestPromotion(chosenMove.from, chosenMove.to);
+            executeMove({ from: chosenMove.from, to: chosenMove.to, promotion: bestPromo });
             return;
         }
         executeMove(chosenMove);
@@ -942,38 +956,119 @@ function handleSquareClick(sqName) {
     renderBoard();
 }
 
+function pickBestPromotion(from, to) {
+    const color = game.turn();
+    let bestType = 'q';
+    let bestScore = color === 'w' ? -Infinity : Infinity;
+    for (const type of ['q', 'n', 'r', 'b']) {
+        const m = game.move({ from, to, promotion: type });
+        if (!m) continue;
+        let score;
+        if (game.in_checkmate()) {
+            score = color === 'w' ? 100000 : -100000;
+        } else if (game.in_check()) {
+            score = evaluateBoard(game) + (color === 'w' ? 80 : -80);
+        } else {
+            score = evaluateBoard(game);
+        }
+        game.undo();
+        if (color === 'w' ? score > bestScore : score < bestScore) {
+            bestScore = score;
+            bestType = type;
+        }
+    }
+    return bestType;
+}
+
 function executeMove(moveObj) {
-    // Rate this move vs what Stockfish wanted before we play it
-    const sideMoving = game.turn(); // color about to move
+    const sideMoving = game.turn();
     let wasBest = false;
     let cpLoss = 0;
     if (bestMoveCache && bestMoveCache.move) {
         const b = bestMoveCache.move;
         wasBest = (b.from === moveObj.from && b.to === moveObj.to && (b.promotion || '') === (moveObj.promotion || ''));
-        // Approximate loss: if not best, we don't have exact score of this move — use a penalty band
-        // (full accuracy would need MultiPV of the played move; this is still useful feedback)
-        if (!wasBest) {
-            cpLoss = 150; // default "likely inaccuracy" until we refine after next SF search
-        }
+        if (!wasBest) cpLoss = 150;
     }
-    const q = qualityForPlayed(moveObj, cpLoss, wasBest);
+    // If engine suggested a promotion, prefer that piece
+    if (bestMoveCache && bestMoveCache.move && bestMoveCache.move.promotion &&
+        bestMoveCache.move.from === moveObj.from && bestMoveCache.move.to === moveObj.to && !moveObj.promotion) {
+        moveObj = { ...moveObj, promotion: bestMoveCache.move.promotion };
+        wasBest = true;
+        cpLoss = 0;
+    }
+
+    const result = game.move(moveObj);
+    if (!result) return;
+
+    const q = qualityForPlayed(result, cpLoss, wasBest);
     if (q) {
         lastMoveQuality = {
-            san: moveObj.san,
+            san: result.san,
             symbol: q.symbol,
             label: q.label,
             cls: q.cls,
             side: sideMoving
         };
+        moveStats.push({ side: sideMoving, label: q.label, symbol: q.symbol });
     }
     scoreBeforeMove = bestMoveCache ? bestMoveCache.score : null;
 
-    game.move(moveObj);
     redoStack = [];
     selectedSquare = null;
     legalMovesForSelected = [];
     updateLastMoveQualityUI();
+
+    if (game.game_over()) {
+        showGameSummary();
+    }
     triggerEngineCalculation();
+}
+
+function countStatsForSide(side) {
+    const rows = moveStats.filter(m => m.side === side);
+    const labels = ['Brilliant', 'Checkmate', 'Forced Mate', 'Great', 'Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
+    const counts = {};
+    labels.forEach(l => { counts[l] = 0; });
+    rows.forEach(r => {
+        if (counts[r.label] !== undefined) counts[r.label]++;
+        else counts[r.label] = 1;
+    });
+    return { total: rows.length, counts };
+}
+
+function showGameSummary() {
+    if (summaryShown) return;
+    summaryShown = true;
+    const modal = document.getElementById('summary-modal');
+    const resultEl = document.getElementById('summary-result');
+    const youEl = document.getElementById('summary-you');
+    const oppEl = document.getElementById('summary-opp');
+    if (!modal) return;
+
+    let resultText = 'Game over';
+    if (game.in_checkmate()) {
+        const winner = game.turn() === 'w' ? 'Brown' : 'White';
+        resultText = 'Checkmate — ' + winner + ' wins';
+    } else if (game.in_draw()) {
+        resultText = 'Draw';
+    }
+    resultEl.textContent = resultText;
+
+    const youSide = mySide;
+    const oppSide = mySide === 'w' ? 'b' : 'w';
+    const you = countStatsForSide(youSide);
+    const opp = countStatsForSide(oppSide);
+
+    function fill(el, data) {
+        const order = ['Brilliant', 'Checkmate', 'Great', 'Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
+        const lines = order
+            .filter(l => data.counts[l])
+            .map(l => `<div class="flex justify-between"><span>${l}</span><span class="font-bold text-white">${data.counts[l]}</span></div>`);
+        el.innerHTML = lines.length ? lines.join('') : '<div class="text-slate-500">No moves tracked</div>';
+    }
+    fill(youEl, you);
+    fill(oppEl, opp);
+    modal.classList.remove('hidden');
 }
 
 function showPromotionModal(color) {
@@ -1219,7 +1314,11 @@ function resetBoard() {
     legalMovesForSelected = [];
     lastMoveQuality = null;
     scoreBeforeMove = null;
+    moveStats = [];
+    summaryShown = false;
     updateLastMoveQualityUI();
+    const sm = document.getElementById('summary-modal');
+    if (sm) sm.classList.add('hidden');
     if (isEditMode) toggleEditMode();
     triggerEngineCalculation();
 }
@@ -1230,25 +1329,36 @@ function toggleEditMode() {
     const btnLabel = document.getElementById('edit-btn-label');
     const suggestionCard = document.getElementById('suggestion-card');
     if (isEditMode) {
-        panel.classList.remove('hidden');
-        suggestionCard.classList.add('opacity-50', 'pointer-events-none');
-        btnLabel.textContent = 'Exit Edit';
+        if (panel) panel.classList.remove('hidden');
+        if (suggestionCard) {
+            suggestionCard.classList.add('opacity-50', 'pointer-events-none');
+        }
+        if (btnLabel) btnLabel.textContent = 'Exit Edit';
         selectedSquare = null;
         legalMovesForSelected = [];
-        buildPalette();
-        updateEditorTurnButtons();
+        try { buildPalette(); } catch (e) { console.warn('palette', e); }
+        try { updateEditorTurnButtons(); } catch (e) {}
         renderBoard();
     } else {
-        panel.classList.add('hidden');
-        suggestionCard.classList.remove('opacity-50', 'pointer-events-none');
-        btnLabel.textContent = 'Edit Board';
+        if (panel) panel.classList.add('hidden');
+        if (suggestionCard) {
+            suggestionCard.classList.remove('opacity-50', 'pointer-events-none');
+        }
+        if (btnLabel) btnLabel.textContent = 'Edit Board';
         redoStack = [];
+        // Load a legal fen if broken
+        try {
+            if (!game.fen() || game.fen().split(' ').length < 4) {
+                game.reset();
+            }
+        } catch (_) { game.reset(); }
         triggerEngineCalculation();
     }
 }
 
 function buildPalette() {
     const palette = document.getElementById('piece-palette');
+    if (!palette) return;
     palette.innerHTML = '';
     const items = ['wK','wQ','wR','wB','wN','wP','trash','bK','bQ','bR','bB','bN','bP'];
     items.forEach(item => {
@@ -1257,14 +1367,26 @@ function buildPalette() {
         btn.className = `aspect-square rounded-lg flex items-center justify-center p-1 border transition ${
             isSelected ? 'bg-emerald-600/40 border-emerald-400 scale-105' : 'bg-slate-700/80 border-slate-600'
         }`;
-        if (item === 'trash') btn.innerHTML = `<span class="text-rose-400 text-base font-bold">✕</span>`;
-        else btn.innerHTML = PIECE_SVGS[item];
+        if (item === 'trash') {
+            btn.innerHTML = `<span class="text-rose-400 text-base font-bold">✕</span>`;
+        } else if (PIECE_SVGS[item]) {
+            btn.innerHTML = PIECE_SVGS[item];
+        } else {
+            btn.textContent = item;
+        }
         btn.onclick = () => { selectedPaletteTool = item; buildPalette(); };
         palette.appendChild(btn);
     });
 }
 
-function clearBoard() { game.clear(); renderBoard(); }
+function clearBoard() {
+    try {
+        game.load('8/8/8/8/8/8/8/8 w - - 0 1');
+    } catch (e) {
+        try { game.clear(); } catch (_) {}
+    }
+    renderBoard();
+}
 
 function setEditorTurn(color) {
     const tokens = game.fen().split(' ');
