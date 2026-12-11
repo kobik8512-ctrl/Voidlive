@@ -934,9 +934,14 @@ function handleSquareClick(sqName) {
     const chosenMove = legalMovesForSelected.find(m => m.to === sqName);
     if (chosenMove) {
         if (chosenMove.flags.includes('p')) {
-            // Auto-pick the promotion piece that is best for mate / eval
-            const bestPromo = pickBestPromotion(chosenMove.from, chosenMove.to);
-            executeMove({ from: chosenMove.from, to: chosenMove.to, promotion: bestPromo });
+            // Auto only for YOUR pawns. Opponent may underpromote — you choose.
+            if (game.turn() === mySide) {
+                const bestPromo = pickBestPromotion(chosenMove.from, chosenMove.to);
+                executeMove({ from: chosenMove.from, to: chosenMove.to, promotion: bestPromo });
+            } else {
+                pendingPromotionMove = { from: chosenMove.from, to: chosenMove.to };
+                showPromotionModal(game.turn());
+            }
             return;
         }
         executeMove(chosenMove);
@@ -1074,11 +1079,17 @@ function showGameSummary() {
 function showPromotionModal(color) {
     const modal = document.getElementById('promo-modal');
     const container = document.getElementById('promo-choices');
+    const title = modal ? modal.querySelector('h3') : null;
+    if (title) {
+        title.textContent = (color === mySide)
+            ? 'Promote your pawn to:'
+            : 'Opponent promoted — pick the piece they chose:';
+    }
     container.innerHTML = '';
     ['q','n','r','b'].forEach(type => {
         const btn = document.createElement('button');
         btn.className = 'bg-slate-700 hover:bg-slate-600 p-2 rounded-xl flex items-center justify-center aspect-square border border-slate-600';
-        btn.innerHTML = PIECE_SVGS[color + type.toUpperCase()];
+        btn.innerHTML = PIECE_SVGS[color + type.toUpperCase()] || type.toUpperCase();
         btn.onclick = () => {
             modal.classList.add('hidden');
             if (pendingPromotionMove) {
