@@ -97,6 +97,7 @@
                     <option value="1000" selected>Strong (1s)</option>
                     <option value="2000">Very Strong (2s)</option>
                     <option value="4000">Monster (4s)</option>
+                    <option value="8000">Ultra (8s) — deepest</option>
                 </select>
                 <span id="engine-status" class="text-[10px] font-bold text-amber-400 shrink-0">Loading SF…</span>
             </div>
@@ -251,6 +252,8 @@ let selectedSquare = null;
 let legalMovesForSelected = [];
 let redoStack = [];
 let bestMoveCache = null;
+let lockedSuggestion = null; // frozen suggestion so SF can't "change its mind" after you saw it
+let lockedForFen = null;     // fen the lock belongs to
 let lastMoveQuality = null; // { san, symbol, label, colorClass, side }
 let scoreBeforeMove = null; // eval (white-positive cp) before the last executed move
 let isEditMode = false;
@@ -345,12 +348,12 @@ function initStockfish() {
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     const candidates = isMobile ? [
         'stockfish-19-lite-single.js',
-        'https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js'
+        'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-lite-single.js'
     ] : [
         'stockfish-19-single.js',
-        'https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-single.js',
+        'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-single.js',
         'stockfish-19-lite-single.js',
-        'https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js'
+        'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-lite-single.js'
     ];
 
     let tryIndex = 0;
@@ -468,8 +471,23 @@ function initStockfish() {
                         if (playMode === 'aggressive' && !moveObj.san.includes('#') && Math.abs(finalScore) < 90000) {
                             tag = moveObj.san.includes('+') ? '⚡ AGGRESSIVE CHECK' : '⚡ AGGRESSIVE STRIKE';
                         }
+                        const fenNow = game.fen();
+                        // Freeze first answer for this position — later "mind changes" don't overwrite
+                        if (lockedForFen !== fenNow || !lockedSuggestion) {
+                            lockedSuggestion = {
+                                from: moveObj.from,
+                                to: moveObj.to,
+                                promotion: moveObj.promotion,
+                                san: moveObj.san
+                            };
+                            lockedForFen = fenNow;
+                        }
+                        // UI always shows the locked move for this fen
+                        const show = (lockedForFen === fenNow && lockedSuggestion)
+                            ? (game.moves({ verbose: true }).find(m => movesMatch(m, lockedSuggestion)) || moveObj)
+                            : moveObj;
                         bestMoveCache = {
-                            move:  moveObj,
+                            move:  show,
                             score: finalScore,
                             tag:   tag
                         };
@@ -550,9 +568,14 @@ function qualityForSuggested(moveObj, score) {
     return { symbol: '★', label: 'Best', cls: 'text-emerald-400' };
 }
 
-// Rate a played move by how much eval it lost vs the best move at that time
-// cpLoss: how many centipawns worse than the engine's best (from mover's view)
-function qualityForPlayed(moveObj, cpLoss, wasBest) {
+function movesMatch(a, b) {
+    if (!a || !b) return false;
+    return a.from === b.from && a.to === b.to && (a.promotion || '') === (b.promotion || '');
+}
+
+// Rate a played move. wasBest = matched the frozen on-screen suggestion.
+// isUser = this side is "you" — opponent copies are not labeled Mistake.
+function qualityForPlayed(moveObj, cpLoss, wasBest, isUser) {
     if (!moveObj) return null;
     if (moveObj.san.includes('#')) {
         return { symbol: '!!!', label: 'Checkmate', cls: 'text-amber-300' };
@@ -566,7 +589,13 @@ function qualityForPlayed(moveObj, cpLoss, wasBest) {
         }
         return { symbol: '★', label: 'Best', cls: 'text-emerald-400' };
     }
-    // Not the top choice — classify by damage
+    // Opponent: just track what they played, don't spam Mistake
+    if (!isUser) {
+        if (moveObj.san.includes('+')) return { symbol: '', label: 'Check', cls: 'text-slate-300' };
+        if (moveObj.captured) return { symbol: '', label: 'Capture', cls: 'text-slate-300' };
+        return { symbol: '', label: 'Played', cls: 'text-slate-400' };
+    }
+    // Your move that was NOT the shown suggestion
     if (cpLoss < 25) return { symbol: '', label: 'Excellent', cls: 'text-lime-300' };
     if (cpLoss < 60) return { symbol: '', label: 'Good', cls: 'text-slate-200' };
     if (cpLoss < 120) return { symbol: '?!', label: 'Inaccuracy', cls: 'text-yellow-300' };
@@ -823,6 +852,11 @@ function fallbackMinimax() {
         score: bestScore,
         tag: tag
     };
+    const fenNow = game.fen();
+    if (lockedForFen !== fenNow || !lockedSuggestion) {
+        lockedSuggestion = { from: best.from, to: best.to, promotion: best.promotion, san: best.san };
+        lockedForFen = fenNow;
+    }
 }
 
 // ==========================================
@@ -987,25 +1021,25 @@ function pickBestPromotion(from, to) {
 
 function executeMove(moveObj) {
     const sideMoving = game.turn();
+    const isUser = sideMoving === mySide;
+
+    // Match against the FROZEN suggestion you actually saw — not a later recalculation
     let wasBest = false;
     let cpLoss = 0;
-    if (bestMoveCache && bestMoveCache.move) {
-        const b = bestMoveCache.move;
-        wasBest = (b.from === moveObj.from && b.to === moveObj.to && (b.promotion || '') === (moveObj.promotion || ''));
-        if (!wasBest) cpLoss = 150;
-    }
-    // If engine suggested a promotion, prefer that piece
-    if (bestMoveCache && bestMoveCache.move && bestMoveCache.move.promotion &&
-        bestMoveCache.move.from === moveObj.from && bestMoveCache.move.to === moveObj.to && !moveObj.promotion) {
-        moveObj = { ...moveObj, promotion: bestMoveCache.move.promotion };
-        wasBest = true;
-        cpLoss = 0;
+    const ref = lockedSuggestion || (bestMoveCache && bestMoveCache.move) || null;
+    if (ref) {
+        // Auto-fill promotion from locked suggestion if needed
+        if (ref.promotion && ref.from === moveObj.from && ref.to === moveObj.to && !moveObj.promotion) {
+            moveObj = { ...moveObj, promotion: ref.promotion };
+        }
+        wasBest = movesMatch(ref, moveObj);
+        if (!wasBest && isUser) cpLoss = 150;
     }
 
     const result = game.move(moveObj);
     if (!result) return;
 
-    const q = qualityForPlayed(result, cpLoss, wasBest);
+    const q = qualityForPlayed(result, cpLoss, wasBest, isUser);
     if (q) {
         lastMoveQuality = {
             san: result.san,
@@ -1016,6 +1050,10 @@ function executeMove(moveObj) {
         };
         moveStats.push({ side: sideMoving, label: q.label, symbol: q.symbol });
     }
+
+    // Clear lock after the move is played so next search can set a new one
+    lockedSuggestion = null;
+    lockedForFen = null;
     scoreBeforeMove = bestMoveCache ? bestMoveCache.score : null;
 
     redoStack = [];
@@ -1031,7 +1069,7 @@ function executeMove(moveObj) {
 
 function countStatsForSide(side) {
     const rows = moveStats.filter(m => m.side === side);
-    const labels = ['Brilliant', 'Checkmate', 'Forced Mate', 'Great', 'Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
+    const labels = ['Brilliant', 'Checkmate', 'Forced Mate', 'Great', 'Best', 'Excellent', 'Good', 'Played', 'Check', 'Capture', 'Inaccuracy', 'Mistake', 'Blunder'];
     const counts = {};
     labels.forEach(l => { counts[l] = 0; });
     rows.forEach(r => {
@@ -1065,7 +1103,7 @@ function showGameSummary() {
     const opp = countStatsForSide(oppSide);
 
     function fill(el, data) {
-        const order = ['Brilliant', 'Checkmate', 'Great', 'Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
+        const order = ['Brilliant', 'Checkmate', 'Great', 'Best', 'Excellent', 'Good', 'Played', 'Check', 'Capture', 'Inaccuracy', 'Mistake', 'Blunder'];
         const lines = order
             .filter(l => data.counts[l])
             .map(l => `<div class="flex justify-between"><span>${l}</span><span class="font-bold text-white">${data.counts[l]}</span></div>`);
@@ -1327,6 +1365,8 @@ function resetBoard() {
     scoreBeforeMove = null;
     moveStats = [];
     summaryShown = false;
+    lockedSuggestion = null;
+    lockedForFen = null;
     updateLastMoveQualityUI();
     const sm = document.getElementById('summary-modal');
     if (sm) sm.classList.add('hidden');
