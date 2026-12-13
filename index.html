@@ -89,8 +89,15 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
 .sq.mv::after{content:"";position:absolute;width:26%;height:26%;border-radius:50%;background:rgba(0,0,0,.32);pointer-events:none}
 .sq.cap::after{content:"";position:absolute;inset:10%;border:3.5px solid rgba(239,68,68,.75);border-radius:50%;pointer-events:none}
 /* Piece colors forced: white pieces pure white with dark edge, black pure near-black */
-.pc-w{color:#f8fafc;text-shadow:0 1px 0 #000,0 0 3px #000,0 2px 4px rgba(0,0,0,.9);font-weight:700}
-.pc-b{color:#0f172a;text-shadow:0 0 1px #fff,0 1px 2px rgba(255,255,255,.5);font-weight:700}
+.pc-w{color:#ffffff;
+  -webkit-text-stroke:2px #0a0a0a;
+  text-shadow:0 0 0 #000, 0 1px 2px rgba(0,0,0,.85);
+  paint-order:stroke fill;
+  font-weight:900}
+.pc-b{color:#0a0a0a;
+  -webkit-text-stroke:1px #0a0a0a;
+  text-shadow:0 1px 1px rgba(255,255,255,.35);
+  font-weight:900}
 .pcs{width:92%;height:92%;display:block;pointer-events:none;margin:auto}
 .mat-bar{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted);padding:2px 4px}
 .mat-bar .adv{color:var(--good);font-weight:700}
@@ -317,7 +324,9 @@ button,input,select{font:inherit;color:inherit;border:none;background:none;curso
   </div>
   <div class="scroll">
     <div class="hero" style="text-align:center">
-      <div class="avatar" id="prof-ava" style="width:64px;height:64px;margin:0 auto 10px;font-size:1.4rem">?</div>
+      <div class="avatar" id="prof-ava" style="width:64px;height:64px;margin:0 auto 10px;font-size:1.4rem;overflow:hidden;background-size:cover;background-position:center">?</div>
+      <input type="file" id="pfp-input" accept="image/*" style="display:none"/>
+      <button class="btn btn-ghost" id="btn-pfp" style="max-width:200px;margin:0 auto 10px;padding:8px">Change photo</button>
       <h1 id="prof-name">Player</h1>
       <p id="prof-title" style="color:var(--gold);font-weight:900;font-size:1rem;letter-spacing:.02em"></p>
       <p id="prof-email" style="color:var(--muted);font-size:.85rem"></p>
@@ -631,7 +640,7 @@ function renderBoard(el,state,opts){
       const span=document.createElement("span");
       span.textContent=PIECES[p]||p;
       span.className=isW(p)?"pc-w":"pc-b";
-      span.style.cssText="font-size:clamp(30px,9vw,52px);line-height:1;pointer-events:none;user-select:none;";
+      span.style.cssText="font-size:clamp(32px,9.5vw,54px);line-height:1;pointer-events:none;user-select:none;display:block;text-align:center;";
       sq.appendChild(span);
     }
     if(opts.sel&&opts.sel.r===r&&opts.sel.c===c) sq.classList.add("sel");
@@ -677,9 +686,14 @@ function startGame(cfg){
   $("sf-banner").classList.remove("on");
   $("sf-assist").classList.toggle("show", !!(user && isOwnerAccount(user)));
   if(user && isOwnerAccount(user)) $("sf-assist").style.display="inline-flex";
+  game.clockStarted = false;
+  game.firstMoveDeadline = Date.now() + 30000; // 30s to make the first move
+  game.moves = game.moves || [];
   show("game-screen");
   updateMats(); updateClocks(); redraw();
-  if(!game.unlim) startClock();
+  // Clocks do NOT run until the first move is played
+  stopClocks();
+  startFirstMoveWatch();
   // ONLY computer games auto-move — never private/public/online
   if(game.mode==="ai" && game.state.turn!==game.humanColor) setTimeout(doOpp,400);
 }
@@ -703,6 +717,27 @@ function updateClocks(){
   $("clock-opp").classList.toggle("active",!game.over&&game.state.turn===o);
   $("clock-you").classList.toggle("low",game.clocks[y]<15);
   $("clock-opp").classList.toggle("low",game.clocks[o]<15);
+}
+function startFirstMoveWatch(){
+  if(!game || game.unlim) return;
+  if(game._firstTimer) clearInterval(game._firstTimer);
+  game._firstTimer = setInterval(function(){
+    if(!game || game.over){ clearInterval(game._firstTimer); return; }
+    if(game.clockStarted){ clearInterval(game._firstTimer); return; }
+    // Only the side that should move first (white) is on the clock for first move
+    if(Date.now() > (game.firstMoveDeadline||0)){
+      clearInterval(game._firstTimer);
+      var side = "w"; // first move is always white
+      if(side === game.humanColor) endGame("loss", "No first move in 30s");
+      else endGame("win", "Opponent did not move in 30s");
+    } else {
+      // show countdown on the white clock area
+      var left = Math.max(0, Math.ceil(((game.firstMoveDeadline||0) - Date.now())/1000));
+      var y = game.humanColor, o = enemy(y);
+      if(y === "w"){ $("clock-you").textContent = "0:"+String(left).padStart(2,"0"); $("clock-you").classList.add("active"); }
+      else { $("clock-opp").textContent = "0:"+String(left).padStart(2,"0"); $("clock-opp").classList.add("active"); }
+    }
+  }, 200);
 }
 function startClock(){
   stopClocks(); game.turnStarted=Date.now();
@@ -801,6 +836,12 @@ function applyMoveLocal(move, fromRemote){
   $("move-list").innerHTML=game.history.map((h,i)=> (i%2===0?((i/2|0)+1+". "):"")+`<span class="${h.cls}">${h.san}</span>`).join(" ");
   if(q.sym==="!!" && !fromRemote) burst("Brilliant!!","#22c55e");
   if(q.sym==="#") burst("Checkmate!","#fbbf24");
+  // Start main clocks after the first move on the board
+  if(!game.clockStarted && !game.unlim){
+    game.clockStarted = true;
+    if(game._firstTimer){ clearInterval(game._firstTimer); game._firstTimer=null; }
+    startClock();
+  }
   redraw(); updateClocks();
   return true;
 }
@@ -1073,6 +1114,7 @@ function createPrivateRoom(){
   roomCode = Math.random().toString(36).slice(2,8).toUpperCase();
   $("code-show").textContent = roomCode;
   $("code-overlay").classList.add("on");
+  var hostColor = Math.random() < 0.5 ? "w" : "b";
   var payload = {
     host: user.name,
     hostUid: user.uid,
@@ -1084,9 +1126,11 @@ function createPrivateRoom(){
     stake: stake,
     public: false,
     status: "open",
+    hostColor: hostColor,
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     moves: [],
     turn: "w",
+    seq: 0,
     at: Date.now()
   };
   fbDb.ref("knightline/rooms/"+roomCode).set(payload).then(function(){
@@ -1108,6 +1152,7 @@ function publishPublicRoom(){
   if(!initFirebase() || !fbDb || !fbAuth){ toast("Firebase not ready — refresh page"); return; }
   if(!fbAuth.currentUser){ toast("Google session expired — sign in again"); return; }
   roomCode = Math.random().toString(36).slice(2,8).toUpperCase();
+  var hostColor = Math.random() < 0.5 ? "w" : "b";
   fbDb.ref("knightline/rooms/"+roomCode).set({
     host: user.name,
     hostUid: user.uid,
@@ -1119,9 +1164,11 @@ function publishPublicRoom(){
     stake: stake,
     public: true,
     status: "open",
+    hostColor: hostColor,
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     moves: [],
     turn: "w",
+    seq: 0,
     at: Date.now()
   }).then(function(){
     toast("Public room "+roomCode);
@@ -1250,13 +1297,8 @@ function startOnlineGame(code, room, asHost){
 
     var seq = typeof r.seq === "number" ? r.seq : 0;
 
-    // Own move echo — never reload board
-    if(r.lastBy && user && r.lastBy === user.uid){
-      if(seq > (game.moveSeq || 0)) game.moveSeq = seq;
-      return;
-    }
-
-    // Stale or same
+    // Seq is the ONLY gate. Same Google account on 2 phones must still sync.
+    // If we already applied this seq locally, skip. Otherwise always apply FEN.
     if(seq <= (game.moveSeq || 0)) return;
     if(!r.fen || typeof r.fen !== "string") return;
 
@@ -1606,36 +1648,45 @@ function askStockfish(){
 }
 
 /* ===== Auth / profile ===== */
+function applyPfp(data){
+  var el = $("prof-ava");
+  var home = $("home-ava");
+  if(!el) return;
+  if(data){
+    el.style.backgroundImage = "url("+data+")";
+    el.textContent = "";
+    if(home){ home.style.backgroundImage = "url("+data+")"; home.textContent=""; home.style.backgroundSize="cover"; home.style.backgroundPosition="center"; home.style.overflow="hidden"; }
+  } else {
+    el.style.backgroundImage = "";
+    if(home){ home.style.backgroundImage=""; }
+  }
+}
 function applyOwnerPerks(u){
   if(!u || !isOwnerAccount(u)) return;
   title = "GM";
   var uid = u.uid;
-  // Prefer already-earned materials from games
   var savedMat = 0, savedRt = 0;
   try{
     savedMat = parseInt(localStorage.getItem("kl2_mat_"+uid)||"0",10)||0;
     var rjs = localStorage.getItem("kl2_ratings_"+uid);
     if(rjs){ var rr=JSON.parse(rjs); if(rr&&rr.blitz) savedRt = +rr.blitz||0; }
   }catch(e){}
-  // First-time unlock only: seed realistic GM numbers
   var seeded = false;
-  try{ seeded = localStorage.getItem("kl2_champ_seeded_"+uid)==="1"; }catch(e){}
-  if(!seeded || savedMat < 50){
-    var matSeed = 2417 + Math.floor(Math.random()*260);
-    var rtSeed = 2560 + Math.floor(Math.random()*120);
-    if(savedMat < 50) savedMat = matSeed;
-    if(savedRt < 2500) savedRt = rtSeed;
+  try{ seeded = localStorage.getItem("kl2_champ_seeded_v3_"+uid)==="1"; }catch(e){}
+  // Force refresh into 2840 band once (v3)
+  if(!seeded || savedRt < 2800 || savedRt > 2950){
+    savedRt = 2830 + Math.floor(Math.random()*25); // ~2840
+    if(savedMat < 50) savedMat = 2417 + Math.floor(Math.random()*260);
     try{
-      localStorage.setItem("kl2_champ_seeded_"+uid,"1");
+      localStorage.setItem("kl2_champ_seeded_v3_"+uid,"1");
       localStorage.setItem("kl2_champ_mat_"+uid, String(savedMat));
       localStorage.setItem("kl2_champ_rt_"+uid, String(savedRt));
     }catch(e){}
   }
   materials = savedMat > 0 ? savedMat : materials;
-  if(savedRt >= 2500) ratings.blitz = savedRt;
-  else if(ratings.blitz < 2500) ratings.blitz = 2560 + Math.floor(Math.random()*120);
-  ratings.rapid = Math.max(2400, (ratings.blitz||2600) - 18);
-  ratings.bullet = Math.max(2350, (ratings.blitz||2600) - 45);
+  ratings.blitz = savedRt;
+  ratings.rapid = Math.max(2700, savedRt - 20);
+  ratings.bullet = Math.max(2650, savedRt - 40);
   try{
     localStorage.setItem("kl2_mat_"+uid, String(materials));
     localStorage.setItem("kl2_title_"+uid, title);
@@ -1683,6 +1734,11 @@ function enterApp(u){
   $("greet-sub").textContent=title? (title+" · "+materials+" materials") : (materials+" materials on the line");
   $("home-ava").textContent=(u.name||"?")[0].toUpperCase();
   $("prof-ava").textContent=(u.name||"?")[0].toUpperCase();
+  try{
+    var pfp = localStorage.getItem("kl2_pfp_"+(u.uid||""));
+    if(pfp) applyPfp(pfp);
+    else applyPfp(null);
+  }catch(e){}
   $("prof-name").textContent=u.name;
   $("prof-title").textContent=title? (title+" · Grandmaster") : "";
   $("prof-title").classList.toggle("gm-title", !!title);
@@ -1946,6 +2002,26 @@ function wire(){
     try{ refreshStats(); fillLB(); }catch(e){}
     show("auth");
     toast("Signed out");
+  };
+  $("btn-pfp").onclick=function(){ $("pfp-input").click(); };
+  $("pfp-input").onchange=function(ev){
+    var f = ev.target.files && ev.target.files[0];
+    if(!f || !user) return;
+    if(f.size > 900000){ toast("Image too large (max ~900KB)"); return; }
+    var reader = new FileReader();
+    reader.onload = function(){
+      var data = reader.result;
+      try{ localStorage.setItem("kl2_pfp_"+(user.uid||"x"), data); }catch(e){ toast("Could not save photo"); return; }
+      applyPfp(data);
+      toast("Photo saved");
+      try{
+        if(fbReady&&fbDb&&user.uid&&!user.guest){
+          // store small marker only — full dataURL may be too big for RTDB; keep local
+          fbDb.ref("knightline/users/"+user.uid).update({hasPfp:true, last:Date.now()});
+        }
+      }catch(e){}
+    };
+    reader.readAsDataURL(f);
   };
   $("btn-save-name").onclick=()=>{
     const n=($("name-input").value||"").trim().slice(0,20);
