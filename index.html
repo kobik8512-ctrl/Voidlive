@@ -80,7 +80,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .empty{padding:25px 12px;text-align:center;color:var(--muted);line-height:1.5}
 @media(max-width:390px){.wrap{width:calc(100% - 22px)}.game-area{width:calc(100% - 12px);gap:5px}.clock{min-width:78px;font-size:18px;padding:7px 10px}.topbar{gap:8px}.pill{padding:6px 9px}}
 @media(min-width:760px){.screen:not(.game-screen){padding-bottom:26px}.nav{position:static;max-width:480px;margin:0 auto 14px;border:1px solid var(--line);border-radius:16px}.board-shell{max-width:550px;align-self:center}.game-area{padding-top:12px}.game-top{padding-inline:max(16px,calc((100vw - 900px)/2))}}
-</style>
+.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#c91f42;color:#fff;border-radius:7px;padding:2px 8px;font-weight:1000;font-size:.72em;letter-spacing:.03em;vertical-align:middle;margin-right:7px;box-shadow:0 2px 8px #c91f4244}\n</style>
 </head>
 <body>
 <section id="auth" class="screen on">
@@ -175,6 +175,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div id="promo-overlay" class="overlay"><div class="modal"><h2>Promote pawn</h2><p>Choose the piece you want.</p><div class="promo-options"><button data-promo="q">♕</button><button data-promo="r">♖</button><button data-promo="b">♗</button><button data-promo="n">♘</button></div><button id="promo-cancel" class="btn secondary full">Cancel</button></div></div>
 <div id="end-overlay" class="overlay"><div class="modal"><div id="end-emoji" style="font-size:38px;margin-bottom:6px">♟</div><h2 id="end-title">Game over</h2><p id="end-sub"></p><button id="end-ok" class="btn primary full">Continue</button></div></div>
 <div id="toast"></div><div id="mate-flash" class="mate-flash"></div>
+<div id="gm-access-overlay" class="overlay" style="z-index:9999"><div class="modal">
+  <h2>Enter password</h2><input id="gm-access-password" class="field" type="password" autocomplete="off" placeholder="Password">
+  <p id="gm-access-error" class="muted" style="min-height:18px"></p>
+  <button id="gm-access-submit" class="btn primary full">Continue</button>
+  <button id="gm-access-cancel" class="btn secondary full">Cancel</button>
+</div></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -227,8 +233,8 @@ let activeRoomCode = null, activeQueueKey = null, queueHeartbeat = null, matchSt
 const deviceId = `web_${Math.random().toString(36).slice(2,10)}`;
 
 function toast(message, duration=2600) {
-  const el = $("toast"); el.textContent = message; el.classList.add("show");
-  clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove("show"), duration);
+  const el = $("toast"); el.textContent = message; el.classList.add("on");
+  clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove("on"), duration);
 }
 function show(screenId) {
   document.querySelectorAll(".screen").forEach(el => el.classList.toggle("on", el.id === screenId));
@@ -250,7 +256,8 @@ function applyProfileData(data) {
     rating: Math.max(400, Number(d.rating ?? 1200) || 1200),
     stats: {games:0,wins:0,losses:0,draws:0,...(d.stats || {})},
     displayName: d.displayName || user?.name || "Player",
-    email: d.email || user?.email || ""
+    email: d.email || user?.email || "",
+    gm: d.gm === true
   };
   if (user && profile.displayName) user.name = profile.displayName;
   safeLocalSet(`kl_profile_${user.uid}`, JSON.stringify(profile));
@@ -266,7 +273,7 @@ function renderProfile() {
   $("stat-games").textContent = String(profile.stats.games || 0);
   $("stat-wins").textContent = `${profile.stats.games ? Math.round(100*(profile.stats.wins||0)/profile.stats.games) : 0}%`;
   $("stat-points").textContent = String(profile.materials - 100);
-  $("profile-name").textContent = n;
+  $("profile-name").innerHTML = (profile.gm ? '<span class="gm-badge">GM</span>' : "") + String(n).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
   $("profile-email").textContent = user.email || "Google account";
   $("profile-avatar").textContent = initials(n);
   $("profile-rating").textContent = String(profile.rating);
@@ -345,8 +352,8 @@ function roomCode() { const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s=""; 
 function roomStartData({publicRoom=false,queue=false}) {
   const tc = parseTc(selectedTc);
   return {
-    schema:2, hostUid:user.uid, host:user.name, hostRating:profile.rating,
-    guestUid:null, guest:null, guestRating:null,
+    schema:2, hostUid:user.uid, host:user.name, hostRating:profile.rating, hostGM:profile.gm===true,
+    guestUid:null, guest:null, guestRating:null, guestGM:false,
     hostColor:Math.random()<0.5?"w":"b",
     status:"open", public:!!publicRoom, queue:!!queue,
     tc:selectedTc, stake:selectedStake,
@@ -413,7 +420,7 @@ async function joinOpenRoom(code,{queueOnly=false}={}) {
     if (queueOnly && (!current.queue || current.tc !== selectedTc || Number(current.stake||0) !== selectedStake)) return;
     if (!queueOnly && current.public === false && current.hostUid === user.uid) return;
     if (Number(current.stake||0) > profile.materials) return;
-    const next = {...current,guestUid:user.uid,guest:user.name,guestRating:profile.rating,status:"playing",startedAt:nowServer(),updatedAt:nowServer()};
+    const next = {...current,guestUid:user.uid,guest:user.name,guestRating:profile.rating,guestGM:profile.gm===true,status:"playing",startedAt:nowServer(),updatedAt:nowServer()};
     if (!parseTc(next.tc).unlimited) next.turnStartedAt = nowServer();
     return next;
   }, undefined, false);
@@ -688,8 +695,11 @@ function renderGameHeader() {
   const youName=game.mode==="local"&&game.chess.turn()!==you?"Player 2":user?.name||"You";
   $("game-label").textContent=game.mode==="ai"?"Practice":game.mode==="local"?"Pass & play":game.watch?"Spectating":game.room?.queue?"Rated match":game.room?.public?"Public match":"Private match";
   $("game-tc").textContent=game.tc==="0|0"?"∞":game.tc.replace("|","+");
-  $("you-name").textContent=youName; $("you-sub").textContent=colorName(you);
-  $("opp-name").textContent=game.oppName||"Opponent"; $("opp-sub").textContent=`${colorName(opp)}${game.oppRating?` · ${game.oppRating}`:""}`;
+  const hostIsMe = !!(game.room && game.room.hostUid===user?.uid);
+  const youIsGM = game.online ? (hostIsMe ? game.room?.hostGM : game.room?.guestGM) : profile.gm;
+  const oppIsGM = game.online ? (hostIsMe ? game.room?.guestGM : game.room?.hostGM) : false;
+  $("you-name").innerHTML=(youIsGM?'<span class="gm-badge">GM</span>':"")+escapeHtml(youName); $("you-sub").textContent=colorName(you);
+  $("opp-name").innerHTML=(oppIsGM?'<span class="gm-badge">GM</span>':"")+escapeHtml(game.oppName||"Opponent"); $("opp-sub").textContent=`${colorName(opp)}${game.oppRating?` · ${game.oppRating}`:""}`;
   $("btn-resign").textContent=game.online?"Resign":"End game";
   $("btn-draw").disabled=!game.online || game.watch;
 }
@@ -1117,9 +1127,39 @@ async function signOut() {
   user=null; show("auth");
 }
 
+function openGmGate() {
+  if (!user) return;
+  $("gm-access-error").textContent = "";
+  $("gm-access-password").value = "";
+  $("gm-access-overlay").classList.add("on");
+  $("gm-access-password").focus();
+}
+async function activateGmForThisAccount() {
+  if (!user || !fbDb) return;
+  if ($("gm-access-password").value !== "blue123") {
+    $("gm-access-error").textContent = "Incorrect password.";
+    return;
+  }
+  try {
+    await profileRef().update({gm:true});
+    profile.gm = true;
+    renderProfile();
+    $("gm-access-overlay").classList.remove("on");
+    $("gm-access-password").value = "";
+    toast("GM badge activated for this account.");
+  } catch (err) {
+    $("gm-access-error").textContent = "Could not save GM status. Check Firebase rules.";
+  }
+}
 function wire() {
   $("btn-google").addEventListener("click",signIn);
   $("home-profile").addEventListener("click",()=>show("profile"));
+  // Secret GM activation is scoped to the currently signed-in Firebase account.
+  $("home-profile").addEventListener("contextmenu", e => { e.preventDefault(); openGmGate(); });
+  $("home-profile").addEventListener("dblclick", e => { e.preventDefault(); openGmGate(); });
+  $("gm-access-cancel").addEventListener("click",()=>{ $("gm-access-overlay").classList.remove("on"); $("gm-access-password").value=""; });
+  $("gm-access-submit").addEventListener("click",activateGmForThisAccount);
+  $("gm-access-password").addEventListener("keydown",e=>{if(e.key==="Enter")activateGmForThisAccount();});
   $("home-practice").addEventListener("click",()=>{setupGame({mode:"ai",tc:selectedTc,color:"w",ai:aiLevel});});
   document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>{const target=b.dataset.open;show(target);if(target==="rooms")loadPublicRooms();}));
   document.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>show(b.dataset.back)));
