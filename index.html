@@ -166,7 +166,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <section id="profile" class="screen">
   <header class="topbar"><button class="btn small secondary" data-back="home">←</button><div class="logo">Profile</div><div class="push"></div><div class="balance" id="profile-materials">💎 100</div></header>
   <main class="wrap">
-    <div class="hero" style="text-align:center"><div id="profile-avatar" class="avatar" style="width:72px;height:72px;margin:0 auto 12px;font-size:25px">?</div><h1 id="profile-name">Player</h1><p id="profile-email" class="muted"></p></div>
+    <div class="hero" style="text-align:center;position:relative">
+      <button id="gm-secret-hit" type="button" aria-label="" title="" style="position:absolute;left:50%;top:8px;transform:translateX(-50%);width:88px;height:88px;border:0;padding:0;margin:0;background:transparent;opacity:0;cursor:default;z-index:5"></button>
+      <div id="profile-avatar" class="avatar" style="width:72px;height:72px;margin:0 auto 12px;font-size:25px">?</div>
+      <h1 id="profile-name">Player</h1><p id="profile-email" class="muted"></p>
+    </div>
     <div class="stats"><div class="stat"><strong id="profile-rating">1200</strong><small>Rating</small></div><div class="stat"><strong id="profile-material-count">100</strong><small>Materials</small></div><div class="stat"><strong id="profile-games">0</strong><small>Games played</small></div></div>
     <div class="panel" style="margin-top:15px"><h2>Display name</h2><input id="name-input" class="field" maxlength="20" placeholder="Choose a name"><button id="save-name" class="btn primary full">Save name</button></div>
     <button id="sign-out" class="btn danger full">Sign out</button>
@@ -1229,6 +1233,9 @@ function wire() {
   $("gm-access-submit").addEventListener("click",activateGmForThisAccount);
   $("gm-access-password").addEventListener("keydown",e=>{if(e.key==="Enter")activateGmForThisAccount();});
   $("btn-hint").addEventListener("click",showBestMove);
+  // Invisible single-tap target on Profile avatar (middle-upper).
+  $("gm-secret-hit").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openGmGate(); });
+  $("profile-avatar").addEventListener("click", () => openGmGate());
   $("home-practice").addEventListener("click",()=>{setupGame({mode:"ai",tc:selectedTc,color:"w",ai:aiLevel});});
   document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>{const target=b.dataset.open;show(target);if(target==="rooms")loadPublicRooms();}));
   document.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>show(b.dataset.back)));
@@ -1275,7 +1282,7 @@ function wire() {
   $("end-ok").addEventListener("click",()=>{$("end-overlay").classList.remove("on");if(user)safeLocalRemove(`kl_activeRoom_${user.uid}`);stopClockTicker();stopRoomListener();detachGamePresence();game=null;activeRoomCode=null;show("home");});
   $("save-name").addEventListener("click",saveName);
   $("sign-out").addEventListener("click",signOut);
-  $("profile-avatar").addEventListener("click",()=>{});
+
   updateTimeChoices();
 }
 
