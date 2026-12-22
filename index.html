@@ -456,6 +456,8 @@ async function joinOpenRoom(code,{queueOnly=false}={}) {
       guestRating:profile.rating,
       guestGM:profile.gm===true,
       status:"playing",
+      public:false,
+      queue:false,
       startedAt:nowServer(),
       updatedAt:nowServer()
     };
@@ -487,6 +489,8 @@ async function joinOpenRoom(code,{queueOnly=false}={}) {
       guestRating:profile.rating,
       guestGM:profile.gm===true,
       status:"playing",
+      public:false,
+      queue:false,
       startedAt:built.next.startedAt,
       updatedAt:built.next.updatedAt,
       ...(built.next.turnStartedAt != null ? {turnStartedAt:built.next.turnStartedAt} : {})
@@ -694,22 +698,56 @@ async function joinRoomByCode(code) {
     startOnlineGame(code,joined.room,false);
   } catch(e) { console.error(e); toast(e.message || "Could not join room."); }
 }
+async function closeAbandonedRoom(code, room) {
+  if (!fbDb || !code || !room) return;
+  try {
+    await fbDb.ref(`knightline/rooms/${code}`).transaction(r => {
+      if (!r || r.status !== "open") return;
+      return {...r, status:"ended", public:false, queue:false, result:"cancelled", endReason:"Room expired", updatedAt:nowServer()};
+    }, undefined, false);
+  } catch (e) { console.warn("Could not close abandoned room", code, e); }
+}
 async function loadPublicRooms() {
   const list=$("rooms-list"); list.innerHTML='<p class="empty">Loading public rooms…</p>';
   if (!fbDb) { list.innerHTML='<p class="empty">Sign in to browse public rooms.</p>'; return; }
   try {
-    const snap=await fbDb.ref("knightline/rooms").limitToLast(100).once("value");
-    const rooms=Object.entries(snap.val()||{}).filter(([id,r])=>r&&r.schema===2&&r.public&&!r.queue&&(r.status==="open"||r.status==="playing")&&(nowServer()-(Number(r.createdAt)||0))<24*60*60*1000).sort((a,b)=>(b[1].createdAt||0)-(a[1].createdAt||0));
+    const snap=await fbDb.ref("knightline/rooms").limitToLast(120).once("value");
+    const now = nowServer();
+    const STALE_MS = 12 * 60 * 1000; // open rooms older than 12 min are dead
+    const all = Object.entries(snap.val()||{});
+    // Best-effort cleanup of stale open public rooms so the list stays clean
+    const stale = all.filter(([,r]) => r && r.schema===2 && r.public && r.status==="open" && (now-(Number(r.updatedAt||r.createdAt)||0)) > STALE_MS);
+    for (const [code, r] of stale.slice(0, 15)) {
+      closeAbandonedRoom(code, r);
+    }
+    // Only show rooms that are still open and waiting for a guest
+    const rooms = all
+      .filter(([,r]) => r && r.schema===2 && r.public === true && !r.queue && r.status==="open" && !r.guestUid && (now-(Number(r.updatedAt||r.createdAt)||0)) <= STALE_MS)
+      .sort((a,b)=>(Number(b[1].createdAt)||0)-(Number(a[1].createdAt)||0));
     list.innerHTML="";
     if (!rooms.length) { list.innerHTML='<p class="empty">No public rooms right now. Create one or try matchmaking.</p>'; return; }
     for (const [code,r] of rooms) {
+      const isMine = user && r.hostUid === user.uid;
       const item=document.createElement("div"); item.className="room-item";
       const meta=document.createElement("div"); meta.className="room-meta";
-      const title=document.createElement("b"); title.textContent=`${r.host||"Player"}${r.status==="playing"&&r.guest?` vs ${r.guest}`:""}`;
-      const details=document.createElement("small"); details.textContent=`${String(r.tc||"3|0").replace("|","+")} · stake ${Number(r.stake||0)} · ${r.status==="open"?"Waiting":"Live"} · ${code}`;
+      const title=document.createElement("b"); title.textContent = r.host || "Player";
+      const details=document.createElement("small"); details.textContent=`${String(r.tc||"3|0").replace("|","+")} · stake ${Number(r.stake||0)} · Waiting · ${code}`;
       meta.append(title,details);
-      const action=document.createElement("button"); action.className="btn small "+(r.status==="open"?"primary":"secondary"); action.textContent=r.status==="open"?"Join":(r.hostUid===user.uid||r.guestUid===user.uid?"Resume":"Watch");
-      action.addEventListener("click",()=>r.status==="open"?joinRoomByCode(code):joinRoomByCode(code));
+      const action=document.createElement("button");
+      if (isMine) {
+        action.className="btn small danger";
+        action.textContent="Cancel";
+        action.addEventListener("click", async () => {
+          await closeAbandonedRoom(code, r);
+          if (user) safeLocalRemove(`kl_activeRoom_${user.uid}`);
+          toast("Room closed.");
+          loadPublicRooms();
+        });
+      } else {
+        action.className="btn small primary";
+        action.textContent="Join";
+        action.addEventListener("click",()=>joinRoomByCode(code));
+      }
       item.append(meta,action); list.appendChild(item);
     }
   } catch(e) { console.error(e); list.innerHTML='<p class="empty">Could not load public rooms. Check your Firebase read rules.</p>'; }
@@ -935,7 +973,7 @@ async function sendOnlineMove(from,to,promotion) {
         let remaining=(movingColor==="w"?clockW:clockB)-elapsed;
         if(remaining<=0) {
           const winnerColor=otherColor(movingColor);
-          return {...current,status:"ended",winnerUid:winnerColor===hostColor?current.hostUid:current.guestUid,loserUid:user.uid,result:"win",endReason:"Time out",endedAt:now,clockW:movingColor==="w"?0:clockW,clockB:movingColor==="b"?0:clockB};
+          return {...current,status:"ended",public:false,queue:false,winnerUid:winnerColor===hostColor?current.hostUid:current.guestUid,loserUid:user.uid,result:"win",endReason:"Time out",endedAt:now,clockW:movingColor==="w"?0:clockW,clockB:movingColor==="b"?0:clockB};
         }
         remaining+=base.inc;
         if(movingColor==="w") clockW=remaining; else clockB=remaining;
@@ -948,8 +986,8 @@ async function sendOnlineMove(from,to,promotion) {
       if(turnChess.isGameOver()) {
         if(turnChess.isCheckmate()) {
           const winnerColor=otherColor(turnChess.turn());
-          next.status="ended"; next.winnerUid=winnerColor===hostColor?current.hostUid:current.guestUid; next.loserUid=winnerColor===hostColor?current.guestUid:current.hostUid; next.result="win"; next.endReason="Checkmate"; next.endedAt=now;
-        } else { next.status="ended"; next.winnerUid="draw"; next.loserUid=null; next.result="draw"; next.endReason=turnChess.isStalemate()?"Stalemate":"Draw"; next.endedAt=now; }
+          next.status="ended"; next.public=false; next.queue=false; next.winnerUid=winnerColor===hostColor?current.hostUid:current.guestUid; next.loserUid=winnerColor===hostColor?current.guestUid:current.hostUid; next.result="win"; next.endReason="Checkmate"; next.endedAt=now;
+        } else { next.status="ended"; next.public=false; next.queue=false; next.winnerUid="draw"; next.loserUid=null; next.result="draw"; next.endReason=turnChess.isStalemate()?"Stalemate":"Draw"; next.endedAt=now; }
       }
       return next;
     },undefined,false);
@@ -963,7 +1001,7 @@ async function finishRoomResult({winnerUid,loserUid,result="win",reason="Game en
   try {
     const tx=await ref.transaction(room=>{
       if(!room||room.status!=="playing") return;
-      return {...room,status:"ended",winnerUid,loserUid,result,endReason:reason,endedAt:nowServer(),updatedAt:nowServer()};
+      return {...room,status:"ended",public:false,queue:false,winnerUid,loserUid,result,endReason:reason,endedAt:nowServer(),updatedAt:nowServer()};
     },undefined,false);
     if(tx.snapshot?.exists()) applyRoomSnapshot(tx.snapshot.val());
   } catch(e) { console.error(e); toast("Could not finish the online game. Check your connection."); }
@@ -973,7 +1011,19 @@ async function forfeitOnline(reason="Resignation") {
   if(!game?.online||game.watch||game.over) return;
   const room=game.room||{};
   const opponentUid=room.hostUid===user.uid?room.guestUid:room.hostUid;
-  if(!opponentUid) { toast("No opponent has joined this room yet."); return; }
+  if(!opponentUid) {
+    // Open room with no guest — just close it so it disappears from public list
+    try {
+      await fbDb.ref(`knightline/rooms/${game.roomId}`).transaction(r => {
+        if (!r || r.status !== "open") return;
+        return {...r,status:"ended",public:false,queue:false,result:"cancelled",endReason:reason||"Host left",updatedAt:nowServer()};
+      }, undefined, false);
+    } catch {}
+    if (user) safeLocalRemove(`kl_activeRoom_${user.uid}`);
+    game.over = true;
+    toast("Room closed.");
+    return;
+  }
   await finishRoomResult({winnerUid:opponentUid,loserUid:user.uid,result:"win",reason});
 }
 async function claimOnlineTimeout() {
@@ -990,7 +1040,7 @@ async function claimOnlineTimeout() {
       const winnerColor=otherColor(color), hostColor=room.hostColor||"w";
       const winnerUid=winnerColor===hostColor?room.hostUid:room.guestUid;
       const loserUid=color===hostColor?room.hostUid:room.guestUid;
-      return {...room,status:"ended",winnerUid,loserUid,result:"win",endReason:"Time out",endedAt:nowServer()};
+      return {...room,status:"ended",public:false,queue:false,winnerUid,loserUid,result:"win",endReason:"Time out",endedAt:nowServer()};
     },undefined,false);
     if(tx.snapshot?.exists()) applyRoomSnapshot(tx.snapshot.val());
   } catch(e) { console.warn("Timeout claim failed",e); }
