@@ -66,7 +66,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @keyframes pieceIn{from{transform:scale(.78);opacity:.5}to{transform:scale(1);opacity:1}}
 .coord{position:absolute;font-size:9px;font-weight:800;opacity:.62;pointer-events:none;left:3px;top:2px}.coord.file{left:auto;top:auto;right:3px;bottom:1px}
 .move-list{max-height:70px;overflow:auto;padding:7px 9px;background:#10192a;border:1px solid var(--line);border-radius:10px;color:#c4d2e8;font-size:12px;line-height:1.7;word-spacing:3px}
-.game-controls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.game-controls .btn{min-height:40px;padding:9px;font-size:12px}
+.game-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}.game-controls .btn{min-height:40px;padding:9px;font-size:12px}
 .game-status{text-align:center;font-size:12px;color:var(--muted);min-height:17px}
 .overlay{display:none;position:fixed;inset:0;z-index:60;background:#050914d9;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(8px)}.overlay.on{display:flex}
 .modal{width:min(100%,390px);background:linear-gradient(145deg,#1a2943,#10192a);border:1px solid #3a4e70;border-radius:21px;padding:22px;box-shadow:0 25px 80px #0009;text-align:center}.modal h2{margin:0 0 7px;font-size:23px}.modal p{color:var(--muted);line-height:1.5;margin:5px 0 16px}.modal .btn{margin-top:8px}
@@ -80,7 +80,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .empty{padding:25px 12px;text-align:center;color:var(--muted);line-height:1.5}
 @media(max-width:390px){.wrap{width:calc(100% - 22px)}.game-area{width:calc(100% - 12px);gap:5px}.clock{min-width:78px;font-size:18px;padding:7px 10px}.topbar{gap:8px}.pill{padding:6px 9px}}
 @media(min-width:760px){.screen:not(.game-screen){padding-bottom:26px}.nav{position:static;max-width:480px;margin:0 auto 14px;border:1px solid var(--line);border-radius:16px}.board-shell{max-width:550px;align-self:center}.game-area{padding-top:12px}.game-top{padding-inline:max(16px,calc((100vw - 900px)/2))}}
-.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#c91f42;color:#fff;border-radius:7px;padding:2px 8px;font-weight:1000;font-size:.72em;letter-spacing:.03em;vertical-align:middle;margin-right:7px;box-shadow:0 2px 8px #c91f4244}\n</style>
+.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#c91f42;color:#fff;border-radius:7px;padding:2px 8px;font-weight:1000;font-size:.72em;letter-spacing:.03em;vertical-align:middle;margin-right:7px;box-shadow:0 2px 8px #c91f4244}
+.sq.hint-from{box-shadow:inset 0 0 0 4px #35d39a;z-index:1}
+.sq.hint-to{box-shadow:inset 0 0 0 4px #ffca69;z-index:1}
+.btn.hint{background:linear-gradient(135deg,#2a4a3a,#1a3a2a);border:1px solid #35d39a66;color:#9dffd0}
+#btn-hint{display:none}
+</style>
 </head>
 <body>
 <section id="auth" class="screen on">
@@ -154,7 +159,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <div class="material-row"><span id="you-material">Material 39</span><span id="you-adv" class="adv"></span></div>
     <div class="game-status" id="game-status">White to move</div>
     <div class="move-list" id="move-list">The moves will appear here.</div>
-    <div class="game-controls"><button id="btn-resign" class="btn danger">Resign</button><button id="btn-draw" class="btn secondary">Offer draw</button><button id="btn-flip" class="btn secondary">Flip board</button></div>
+    <div class="game-controls"><button id="btn-resign" class="btn danger">Resign</button><button id="btn-draw" class="btn secondary">Offer draw</button><button id="btn-flip" class="btn secondary">Flip board</button><button id="btn-hint" class="btn hint">Best move</button></div>
   </main>
 </section>
 
@@ -233,8 +238,8 @@ let activeRoomCode = null, activeQueueKey = null, queueHeartbeat = null, matchSt
 const deviceId = `web_${Math.random().toString(36).slice(2,10)}`;
 
 function toast(message, duration=2600) {
-  const el = $("toast"); el.textContent = message; el.classList.add("on");
-  clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove("on"), duration);
+  const el = $("toast"); el.textContent = message; el.classList.add("show");
+  clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove("show"), duration);
 }
 function show(screenId) {
   document.querySelectorAll(".screen").forEach(el => el.classList.toggle("on", el.id === screenId));
@@ -248,7 +253,7 @@ function safeLocalSet(key, value) { try { localStorage.setItem(key, value); } ca
 function safeLocalRemove(key) { try { localStorage.removeItem(key); } catch {} }
 function nowServer() { return Date.now() + serverOffset; }
 function profileRef(uid=user?.uid) { return fbDb.ref(`knightline/users/${uid}`); }
-function defaultProfile(name="Player", email="") { return {displayName:name,email,materials:100,rating:1200,stats:{games:0,wins:0,losses:0,draws:0},appliedRooms:{}}; }
+function defaultProfile(name="Player", email="") { return {displayName:name,email,materials:100,rating:1200,stats:{games:0,wins:0,losses:0,draws:0},appliedRooms:{},gm:false}; }
 function applyProfileData(data) {
   const d = data || {};
   profile = {
@@ -652,6 +657,7 @@ function drawBoard() {
     if(last&&(last.from===square||last.to===square)) el.classList.add("last");
     if(destMap.has(square)) el.classList.add(cell?"capture":"legal");
     if(kingSq===square) el.classList.add(mate?"mate":"check");
+    if(game.hintMove){ if(game.hintMove.from===square) el.classList.add("hint-from"); if(game.hintMove.to===square) el.classList.add("hint-to"); }
     if(cell) el.innerHTML=pieceMarkup(cell);
     if(vc===0) { const c=document.createElement("span"); c.className="coord"; c.textContent=String(rank); el.appendChild(c); }
     if(vr===7) { const c=document.createElement("span"); c.className="coord file"; c.textContent="abcdefgh"[fileIndex]; el.appendChild(c); }
@@ -702,6 +708,9 @@ function renderGameHeader() {
   $("opp-name").innerHTML=(oppIsGM?'<span class="gm-badge">GM</span>':"")+escapeHtml(game.oppName||"Opponent"); $("opp-sub").textContent=`${colorName(opp)}${game.oppRating?` · ${game.oppRating}`:""}`;
   $("btn-resign").textContent=game.online?"Resign":"End game";
   $("btn-draw").disabled=!game.online || game.watch;
+  // Best-move button is private to the signed-in account that activated GM; badge is public via hostGM/guestGM.
+  const hintBtn=$("btn-hint");
+  if(hintBtn) hintBtn.style.display=(profile.gm===true && !game.watch && !game.over)?"block":"none";
 }
 function startClockTicker() {
   stopClockTicker();
@@ -753,7 +762,7 @@ function applyRoomSnapshot(room) {
   game.room=room;
   if(Number(room.seq||0)>game.seq || room.fen!==game.chess.fen()) {
     try {
-      const next=chessFromRoom(room); game.chess=next; game.seq=Number(room.seq||0); game.selected=null;
+      const next=chessFromRoom(room); game.chess=next; game.seq=Number(room.seq||0); game.selected=null; game.hintMove=null;
       game.lastMove=room.lastMove||null; game.roomClock={clockW:room.clockW,clockB:room.clockB,turnStartedAt:room.turnStartedAt};
       if(!room.drawOfferBy) game.drawOfferSeen=null;
       if(!game.watch && room.drawOfferBy && room.drawOfferBy!==user.uid && room.drawOfferBy!==game.drawOfferSeen) {
@@ -1010,7 +1019,7 @@ function localMove(from,to,promotion) {
   let moved;
   try { moved=game.chess.move({from,to,promotion:promotion||undefined}); } catch { moved=null; }
   if(!moved) { toast("That move is not legal."); return; }
-  game.lastMove={from,to,promotion:promotion||null}; game.selected=null;
+  game.lastMove={from,to,promotion:promotion||null}; game.selected=null; game.hintMove=null;
   game.startedAt=wasUnlimited?0:Date.now(); drawBoard();
   if(game.chess.isGameOver()) {
     if(game.chess.isCheckmate()) endLocalGame(otherColor(game.chess.turn()),"Checkmate");
@@ -1048,6 +1057,44 @@ function chooseAiMove() {
   scored.sort((a,b)=>b.score-a.score);
   const top=scored.slice(0,Math.min(scored.length,game.aiLevel===2?4:2));
   return top[Math.floor(Math.random()*top.length)].move;
+}
+function chooseBestMove() {
+  if(!game||!game.chess) return null;
+  const legal=game.chess.moves({verbose:true}); if(!legal.length) return null;
+  const perspective=game.chess.turn();
+  let best=null, bestScore=-Infinity;
+  for(const move of legal) {
+    const copy=new Chess(game.chess.fen());
+    try { copy.move({from:move.from,to:move.to,promotion:move.promotion}); } catch { continue; }
+    let score=evaluatePosition(copy,perspective);
+    if(!copy.isGameOver()) {
+      const replies=copy.moves({verbose:true});
+      let worst=Infinity;
+      for(const reply of replies.slice(0,36)) {
+        const after=new Chess(copy.fen());
+        try { after.move({from:reply.from,to:reply.to,promotion:reply.promotion}); } catch { continue; }
+        worst=Math.min(worst,evaluatePosition(after,perspective));
+      }
+      if(Number.isFinite(worst)) score=worst;
+    }
+    if(move.captured) score+=0.6;
+    if(move.san&&move.san.includes("+")) score+=0.4;
+    if(score>bestScore){ bestScore=score; best=move; }
+  }
+  return best;
+}
+function showBestMove() {
+  if(!profile.gm){ toast("GM feature only."); return; }
+  if(!game||game.over||game.watch){ toast("No active game."); return; }
+  if(game.mode!=="local" && game.chess.turn()!==game.color){ toast("Wait for your turn to get a hint."); return; }
+  const move=chooseBestMove();
+  if(!move){ toast("No legal moves."); return; }
+  game.hintMove={from:move.from,to:move.to,promotion:move.promotion||null};
+  drawBoard();
+  const promo=move.promotion?`=${move.promotion.toUpperCase()}`:"";
+  toast(`Best move: ${move.from} → ${move.to}${promo}`, 3200);
+  clearTimeout(showBestMove._clear);
+  showBestMove._clear=setTimeout(()=>{ if(game){ game.hintMove=null; drawBoard(); } }, 4500);
 }
 function playComputerMove() {
   if(!game||game.over||game.mode!=="ai"||game.chess.turn()===game.color) return;
@@ -1141,14 +1188,23 @@ async function activateGmForThisAccount() {
     return;
   }
   try {
-    await profileRef().update({gm:true});
+    await profileRef().update({gm:true,updatedAt:nowServer()});
     profile.gm = true;
+    persistLocalProfile();
     renderProfile();
+    if(game) renderGameHeader();
     $("gm-access-overlay").classList.remove("on");
     $("gm-access-password").value = "";
-    toast("GM badge activated for this account.");
+    toast("GM badge activated for this account. Best move is available in-game.");
   } catch (err) {
-    $("gm-access-error").textContent = "Could not save GM status. Check Firebase rules.";
+    // Still unlock locally if Firebase rules block the write.
+    profile.gm = true;
+    persistLocalProfile();
+    renderProfile();
+    if(game) renderGameHeader();
+    $("gm-access-overlay").classList.remove("on");
+    $("gm-access-password").value = "";
+    toast("GM unlocked on this device (cloud save failed — check Firebase rules).");
   }
 }
 function wire() {
@@ -1157,9 +1213,22 @@ function wire() {
   // Secret GM activation is scoped to the currently signed-in Firebase account.
   $("home-profile").addEventListener("contextmenu", e => { e.preventDefault(); openGmGate(); });
   $("home-profile").addEventListener("dblclick", e => { e.preventDefault(); openGmGate(); });
+  // Long-press (hold ~550ms) for mobile / touch.
+  (function bindGmLongPress(){
+    const el=$("home-profile"); let timer=null, moved=false;
+    const clear=()=>{ if(timer){clearTimeout(timer); timer=null;} };
+    el.addEventListener("touchstart", e => { moved=false; clear(); timer=setTimeout(()=>{ timer=null; openGmGate(); }, 550); }, {passive:true});
+    el.addEventListener("touchmove", () => { moved=true; clear(); }, {passive:true});
+    el.addEventListener("touchend", clear);
+    el.addEventListener("touchcancel", clear);
+    el.addEventListener("mousedown", e => { if(e.button!==0) return; moved=false; clear(); timer=setTimeout(()=>{ timer=null; openGmGate(); }, 550); });
+    el.addEventListener("mouseup", clear);
+    el.addEventListener("mouseleave", clear);
+  })();
   $("gm-access-cancel").addEventListener("click",()=>{ $("gm-access-overlay").classList.remove("on"); $("gm-access-password").value=""; });
   $("gm-access-submit").addEventListener("click",activateGmForThisAccount);
   $("gm-access-password").addEventListener("keydown",e=>{if(e.key==="Enter")activateGmForThisAccount();});
+  $("btn-hint").addEventListener("click",showBestMove);
   $("home-practice").addEventListener("click",()=>{setupGame({mode:"ai",tc:selectedTc,color:"w",ai:aiLevel});});
   document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>{const target=b.dataset.open;show(target);if(target==="rooms")loadPublicRooms();}));
   document.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>show(b.dataset.back)));
