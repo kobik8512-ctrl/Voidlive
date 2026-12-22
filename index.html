@@ -389,6 +389,8 @@ async function openPrivateRoom() {
     if(user) safeLocalSet(`kl_activeRoom_${user.uid}`,made.code);
     $("room-code-text").textContent = made.code;
     $("room-code-overlay").classList.add("on");
+    // Start listening immediately so the host enters the game as soon as the guest joins.
+    startWaitingRoom(made.code, false);
   } catch (e) { toast(e.message || "Room creation failed."); }
 }
 function clearWaitListener() {
@@ -415,25 +417,78 @@ function startWaitingRoom(code, isQueue=false) {
   waitCallback = snap => {
     const r = snap.val();
     if (!r) { clearInterval(queueHeartbeat); queueHeartbeat=null; clearWaitListener(); if(activeQueueKey) clearQueueSlot(code).finally(()=>{activeQueueKey=null;}); toast("Room no longer exists."); show("play"); return; }
-    if (r.status === "playing" && r.guestUid) { clearInterval(queueHeartbeat); queueHeartbeat=null; clearWaitListener(); activeQueueKey=null; startOnlineGame(code,r,false); }
-    else if (r.status === "ended") { clearInterval(queueHeartbeat); queueHeartbeat=null; clearWaitListener(); clearQueueSlot(code).finally(()=>{activeQueueKey=null;}); toast("Room closed."); show("play"); }
+    if (r.status === "playing" && r.guestUid) {
+      clearInterval(queueHeartbeat); queueHeartbeat=null; clearWaitListener(); activeQueueKey=null;
+      $("room-code-overlay")?.classList.remove("on");
+      startOnlineGame(code,r,false);
+    }
+    else if (r.status === "ended") { clearInterval(queueHeartbeat); queueHeartbeat=null; clearWaitListener(); clearQueueSlot(code).finally(()=>{activeQueueKey=null;}); $("room-code-overlay")?.classList.remove("on"); toast("Room closed."); show("play"); }
   };
   waitRef.on("value",waitCallback);
 }
 async function joinOpenRoom(code,{queueOnly=false}={}) {
   const ref = fbDb.ref(`knightline/rooms/${code}`);
-  const tx = await ref.transaction(current => {
-    if (!current || current.schema !== 2) return;
-    if (current.hostUid === user.uid || current.guestUid === user.uid) return;
-    if (current.status !== "open" || current.guestUid) return;
-    if (queueOnly && (!current.queue || current.tc !== selectedTc || Number(current.stake||0) !== selectedStake)) return;
-    if (!queueOnly && current.public === false && current.hostUid === user.uid) return;
-    if (Number(current.stake||0) > profile.materials) return;
-    const next = {...current,guestUid:user.uid,guest:user.name,guestRating:profile.rating,guestGM:profile.gm===true,status:"playing",startedAt:nowServer(),updatedAt:nowServer()};
+  const buildGuestPatch = (current) => {
+    if (!current || current.schema !== 2) return {ok:false, reason:"Room not found or unsupported format."};
+    if (current.hostUid === user.uid) return {ok:false, reason:"You are already the host of this room.", alreadyIn:true};
+    if (current.guestUid === user.uid) return {ok:false, reason:"You already joined this room.", alreadyIn:true};
+    if (current.status !== "open") return {ok:false, reason: current.status==="playing" ? "This room already started." : "This room is closed."};
+    if (current.guestUid) return {ok:false, reason:"Someone else already joined this room."};
+    if (queueOnly && (!current.queue || current.tc !== selectedTc || Number(current.stake||0) !== selectedStake)) {
+      return {ok:false, reason:"Match settings no longer match."};
+    }
+    if (Number(current.stake||0) > profile.materials) return {ok:false, reason:`Not enough materials (need ${Number(current.stake||0)}).`};
+    const next = {
+      ...current,
+      guestUid:user.uid,
+      guest:user.name,
+      guestRating:profile.rating,
+      guestGM:profile.gm===true,
+      status:"playing",
+      startedAt:nowServer(),
+      updatedAt:nowServer()
+    };
     if (!parseTc(next.tc).unlimited) next.turnStartedAt = nowServer();
-    return next;
-  }, undefined, false);
-  return {committed:tx.committed, room:tx.snapshot.val()};
+    return {ok:true, next};
+  };
+  try {
+    const tx = await ref.transaction(current => {
+      const built = buildGuestPatch(current);
+      if (!built.ok) return;
+      return built.next;
+    }, undefined, false);
+    if (tx.committed && tx.snapshot?.val()?.guestUid === user.uid) {
+      return {committed:true, room:tx.snapshot.val()};
+    }
+  } catch (e) {
+    console.warn("Join transaction failed, trying direct update", e);
+  }
+  // Fallback: re-read and update if still open (helps when transactions are flaky under rules).
+  try {
+    const snap = await ref.once("value");
+    const current = snap.val();
+    const built = buildGuestPatch(current);
+    if (!built.ok) return {committed:false, room:current, reason:built.reason, alreadyIn:!!built.alreadyIn};
+    // Only patch the join fields so we don't clobber concurrent host updates.
+    await ref.update({
+      guestUid:user.uid,
+      guest:user.name,
+      guestRating:profile.rating,
+      guestGM:profile.gm===true,
+      status:"playing",
+      startedAt:built.next.startedAt,
+      updatedAt:built.next.updatedAt,
+      ...(built.next.turnStartedAt != null ? {turnStartedAt:built.next.turnStartedAt} : {})
+    });
+    const after = (await ref.once("value")).val();
+    if (after && after.guestUid === user.uid && after.status === "playing") {
+      return {committed:true, room:after};
+    }
+    return {committed:false, room:after, reason: after?.guestUid ? "Someone else joined this room first." : "Join did not stick — check Firebase write rules for rooms."};
+  } catch (e2) {
+    console.error("Join fallback failed", e2);
+    return {committed:false, room:null, reason: e2.message || "Could not join room (permission or network)."};
+  }
 }
 function queueKeyForSelection() {
   return `${selectedTc.replace("|","_")}_${selectedStake}`;
@@ -442,12 +497,19 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve,ms)); }
 async function clearQueueSlot(code, key=activeQueueKey, claimant=null) {
   if (!fbDb || !user || !key) return;
   try {
+    // Legacy single-slot cleanup
     await fbDb.ref(`knightline/matchQueues/${key}`).transaction(current => {
-      if (!current || current.uid !== user.uid || (code && current.roomCode !== code)) return;
-      if (claimant && current.claimBy !== claimant) return;
-      return null;
+      if (!current || typeof current !== "object") return;
+      if (current.uid && current.uid === user.uid && (!code || current.roomCode === code)) {
+        if (claimant && current.claimBy !== claimant) return;
+        return null;
+      }
+      return;
     },undefined,false);
   } catch(e) { console.warn("Queue cleanup failed",e); }
+  try {
+    await fbDb.ref(`knightline/matchQueues/${key}/seekers/${user.uid}`).remove();
+  } catch(e) { console.warn("Seeker cleanup failed",e); }
 }
 async function startRandomMatch() {
   if (!fbDb || !user) { toast("Sign in to find an online opponent."); return; }
@@ -461,72 +523,112 @@ async function startRandomMatch() {
   $("seek-wait").textContent = "Looking for an open match…";
   $("seek-stake").textContent = `Stake ${selectedStake}`;
   const key = queueKeyForSelection();
-  const queueRef = fbDb.ref(`knightline/matchQueues/${key}`);
-  let candidateCode = roomCode();
+  activeQueueKey = key;
+  const seekersRef = fbDb.ref(`knightline/matchQueues/${key}/seekers`);
+  const mySeekerRef = seekersRef.child(user.uid);
+  let cancelled = false;
+  const onCancelClick = () => { cancelled = true; };
+  $("seek-cancel").addEventListener("click", onCancelClick, {once:true});
   try {
-    for (let attempt=0; attempt<40; attempt++) {
+    // Publish that we are seeking
+    await mySeekerRef.set({
+      uid:user.uid,
+      name:user.name,
+      rating:profile.rating,
+      at:nowServer(),
+      ready:false,
+      roomCode:null,
+      hostFor:null
+    });
+    mySeekerRef.onDisconnect().remove().catch(()=>{});
+
+    for (let attempt=0; attempt<50 && !cancelled; attempt++) {
+      if (cancelled) break;
+      $("seek-wait").textContent = attempt < 2 ? "Looking for an open match…" : `Still searching… (${attempt+1})`;
+      const snap = await seekersRef.once("value");
+      const all = snap.val() || {};
       const now = nowServer();
-      const tx = await queueRef.transaction(current => {
-        if (current && current.uid === user.uid && current.ready && current.roomCode) return current;
-        if (current && current.uid !== user.uid && current.ready && current.roomCode && now-(Number(current.at)||0) < 180000 && (!current.claimBy || now-(Number(current.claimAt)||0) > 20000)) {
-          return {...current,claimBy:user.uid,claimAt:now};
+      // Drop stale seekers (>2 min)
+      const live = Object.entries(all).filter(([,s]) => s && now-(Number(s.at)||0) < 120000);
+
+      // If someone already hosts a room for me, join it
+      const hostedForMe = live.find(([,s]) => s.uid !== user.uid && s.ready && s.roomCode && s.hostFor === user.uid);
+      if (hostedForMe) {
+        const roomCodeHosted = hostedForMe[1].roomCode;
+        const joined = await joinOpenRoom(roomCodeHosted,{queueOnly:true});
+        if (joined.committed && joined.room?.guestUid === user.uid) {
+          await mySeekerRef.remove().catch(()=>{});
+          activeRoomCode = roomCodeHosted;
+          startOnlineGame(roomCodeHosted, joined.room, false);
+          return;
         }
-        if (current && current.uid !== user.uid && !current.ready && now-(Number(current.at)||0) < 20000) return;
-        if (current && current.claimBy && now-(Number(current.claimAt)||0) <= 20000) return;
-        return {uid:user.uid,roomCode:candidateCode,at:now,ready:false,claimBy:null,claimAt:null};
-      },undefined,false);
-      const slot = tx.snapshot?.val();
-      if (!tx.committed || !slot) {
-        $("seek-wait").textContent = "Another player is connecting…";
-        await sleep(550);
-        continue;
       }
-      if (slot.uid === user.uid && slot.ready && slot.roomCode !== candidateCode) {
-        activeQueueKey = key;
-        startWaitingRoom(slot.roomCode,true);
-        return;
+
+      // Join any ready open queue room that still needs a guest (older compatible path)
+      const readyHost = live.find(([,s]) => s.uid !== user.uid && s.ready && s.roomCode && !s.hostFor);
+      if (readyHost) {
+        const code = readyHost[1].roomCode;
+        const joined = await joinOpenRoom(code,{queueOnly:true});
+        if (joined.committed && joined.room?.guestUid === user.uid) {
+          await mySeekerRef.remove().catch(()=>{});
+          await seekersRef.child(readyHost[1].uid).remove().catch(()=>{});
+          activeRoomCode = code;
+          startOnlineGame(code, joined.room, false);
+          return;
+        }
       }
-      if (slot.uid === user.uid && slot.roomCode === candidateCode && !slot.ready) {
-        const roomRef = fbDb.ref(`knightline/rooms/${candidateCode}`);
-        const roomTx = await roomRef.transaction(current => current ? undefined : roomStartData({publicRoom:true,queue:true}),undefined,false);
-        if (!roomTx.committed) {
-          await queueRef.transaction(current => current && current.uid===user.uid && current.roomCode===candidateCode ? null : undefined,undefined,false);
-          candidateCode = roomCode();
+
+      // Pair with another seeker who is not ready yet — lower uid becomes host
+      const partner = live
+        .filter(([,s]) => s.uid !== user.uid && !s.ready)
+        .sort((a,b) => String(a[1].uid).localeCompare(String(b[1].uid)))[0];
+
+      if (partner) {
+        const partnerUid = partner[1].uid;
+        const iAmHost = String(user.uid) < String(partnerUid);
+        if (iAmHost) {
+          // Create room and mark myself ready for this partner
+          let code = null;
+          for (let i=0;i<5;i++) {
+            code = roomCode();
+            const roomRef = fbDb.ref(`knightline/rooms/${code}`);
+            const roomTx = await roomRef.transaction(current => current ? undefined : roomStartData({publicRoom:true,queue:true}), undefined, false);
+            if (roomTx.committed) break;
+            code = null;
+          }
+          if (!code) { await sleep(400); continue; }
+          await mySeekerRef.update({ready:true, roomCode:code, hostFor:partnerUid, at:nowServer()});
+          activeRoomCode = code;
+          // Wait until partner joins (room status playing) or timeout slice
+          startWaitingRoom(code, true);
+          // startWaitingRoom sets up listener; leave matchmaking loop
+          return;
+        } else {
+          // Partner should host; wait a moment then try join their ready room
+          $("seek-wait").textContent = "Opponent found — connecting…";
+          await sleep(700);
           continue;
         }
-        const readyTx = await queueRef.transaction(current => current && current.uid===user.uid && current.roomCode===candidateCode ? {...current,ready:true,at:nowServer()} : undefined,undefined,false);
-        if (readyTx.committed) {
-          activeQueueKey = key;
-          startWaitingRoom(candidateCode,true);
-          return;
-        }
-        continue;
       }
-      if (slot.uid !== user.uid && slot.claimBy === user.uid) {
-        const joined = await joinOpenRoom(slot.roomCode,{queueOnly:true});
-        if (joined.committed && joined.room && joined.room.guestUid === user.uid) {
-          await queueRef.transaction(current => current && current.uid===slot.uid && current.roomCode===slot.roomCode && current.claimBy===user.uid ? null : undefined,undefined,false);
-          activeQueueKey = null;
-          activeRoomCode = slot.roomCode;
-          startOnlineGame(slot.roomCode,joined.room,false);
-          return;
-        }
-        await queueRef.transaction(current => current && current.uid===slot.uid && current.roomCode===slot.roomCode && current.claimBy===user.uid ? {...current,claimBy:null,claimAt:null} : undefined,undefined,false);
-        await sleep(400);
-        continue;
-      }
-      if (slot.uid === user.uid && slot.ready && slot.roomCode) {
-        activeQueueKey = key;
-        startWaitingRoom(slot.roomCode,true);
-        return;
-      }
+
+      // Nobody else yet — keep heartbeat
+      await mySeekerRef.update({at:nowServer()});
+      await sleep(600);
     }
-    toast("No match found yet. Try again or create a public room.");
-    show("play");
+
+    if (!cancelled) {
+      toast("No match found yet. Try again or create a public/private room.");
+      show("play");
+    }
   } catch (e) {
     console.error("Matchmaking failed",e); toast(e.message || "Could not start matchmaking."); show("play");
   } finally {
     matchStarting = false;
+    $("seek-cancel").removeEventListener("click", onCancelClick);
+    // If we didn't enter a room as host/guest, clear our seeker row
+    if (!activeRoomCode || (game && !game.online)) {
+      try { await mySeekerRef.remove(); } catch {}
+    }
   }
 }
 async function cancelSeek() {
@@ -563,13 +665,21 @@ async function joinRoomByCode(code) {
     const ref=fbDb.ref(`knightline/rooms/${code}`);
     const snap=await ref.once("value");
     const room=snap.val();
-    if (!room) { toast("Room not found."); return; }
+    if (!room) { toast("Room not found. Check the code and that the host is still waiting."); return; }
     if (room.schema !== 2) { toast("That is an old room format. Create a new room."); return; }
-    if (room.hostUid===user.uid || room.guestUid===user.uid) { if(room.status==="open"&&room.hostUid===user.uid){startWaitingRoom(code,!!room.queue);return;} startOnlineGame(code,room,false); return; }
+    if (room.hostUid===user.uid || room.guestUid===user.uid) {
+      if(room.status==="open"&&room.hostUid===user.uid){ startWaitingRoom(code,!!room.queue); return; }
+      startOnlineGame(code,room,false);
+      return;
+    }
     if (room.status==="playing") { startOnlineGame(code,room,true); return; }
     if (room.status!=="open") { toast("This room is closed."); return; }
     const joined=await joinOpenRoom(code);
-    if (!joined.committed || !joined.room || joined.room.guestUid!==user.uid) { toast("Someone else joined this room first."); return; }
+    if (joined.alreadyIn && joined.room) { startOnlineGame(code, joined.room, false); return; }
+    if (!joined.committed || !joined.room || joined.room.guestUid!==user.uid) {
+      toast(joined.reason || "Could not join this room.");
+      return;
+    }
     startOnlineGame(code,joined.room,false);
   } catch(e) { console.error(e); toast(e.message || "Could not join room."); }
 }
