@@ -49,8 +49,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .screen.game-screen{padding-bottom:env(safe-area-inset-bottom);height:100dvh;min-height:0;overflow:auto}
 .game-top{height:58px;position:sticky;top:0;z-index:15;background:rgba(13,21,38,.95)}
 .game-area{width:min(100% - 20px,590px);margin:0 auto;padding:8px 0 16px;display:flex;flex-direction:column;gap:7px}
-.player-strip{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px}.player-info{min-width:0}.player-info b{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.player-info small{color:var(--muted);font-size:11px}
-.clock{padding:8px 13px;min-width:88px;text-align:center;border-radius:11px;background:#202c42;border:1px solid var(--line);font-size:20px;font-weight:900;font-variant-numeric:tabular-nums}.clock.active{border-color:var(--green);color:var(--green);box-shadow:0 0 0 2px #35d39a18}.clock.low{border-color:var(--red);color:var(--red);animation:clockPulse .7s infinite alternate}
+.player-strip{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px}.player-info{min-width:0;flex:1}.player-info b{display:block;font-size:15px;font-weight:850;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}.player-info small{color:var(--muted);font-size:12px}
+.clock{padding:8px 12px;min-width:82px;text-align:center;border-radius:11px;background:#202c42;border:1px solid var(--line);font-size:19px;font-weight:900;font-variant-numeric:tabular-nums;flex-shrink:0}.clock.active{border-color:var(--green);color:var(--green);box-shadow:0 0 0 2px #35d39a18}.clock.low{border-color:var(--red);color:var(--red);animation:clockPulse .7s infinite alternate}
 @keyframes clockPulse{to{box-shadow:0 0 13px #ff647c66}}
 .material-row{display:flex;justify-content:space-between;align-items:center;min-height:20px;color:var(--muted);font-size:11px;padding:0 4px}.adv{color:var(--green);font-weight:900}
 .board-shell{position:relative;width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden;border:3px solid #394a3a;box-shadow:0 14px 36px #0006;touch-action:manipulation;}
@@ -66,8 +66,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @keyframes pieceIn{from{transform:scale(.78);opacity:.5}to{transform:scale(1);opacity:1}}
 .coord{position:absolute;font-size:9px;font-weight:800;opacity:.62;pointer-events:none;left:3px;top:2px}.coord.file{left:auto;top:auto;right:3px;bottom:1px}
 .move-list{max-height:70px;overflow:auto;padding:7px 9px;background:#10192a;border:1px solid var(--line);border-radius:10px;color:#c4d2e8;font-size:12px;line-height:1.7;word-spacing:3px}
-.game-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}.game-controls .btn{min-height:40px;padding:9px;font-size:12px}
-.game-status{text-align:center;font-size:12px;color:var(--muted);min-height:17px}
+.game-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.game-controls .btn{min-height:38px;padding:8px 6px;font-size:12px}.game-controls #btn-hint{grid-column:1 / -1;min-height:36px}
+.game-status{text-align:center;font-size:13px;color:var(--muted);min-height:17px;font-weight:700}
 .overlay{display:none;position:fixed;inset:0;z-index:60;background:#050914d9;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(8px)}.overlay.on{display:flex}
 .modal{width:min(100%,390px);background:linear-gradient(145deg,#1a2943,#10192a);border:1px solid #3a4e70;border-radius:21px;padding:22px;box-shadow:0 25px 80px #0009;text-align:center}.modal h2{margin:0 0 7px;font-size:23px}.modal p{color:var(--muted);line-height:1.5;margin:5px 0 16px}.modal .btn{margin-top:8px}
 .promo-options{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.promo-options button{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px;font-size:33px}
@@ -80,7 +80,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .empty{padding:25px 12px;text-align:center;color:var(--muted);line-height:1.5}
 @media(max-width:390px){.wrap{width:calc(100% - 22px)}.game-area{width:calc(100% - 12px);gap:5px}.clock{min-width:78px;font-size:18px;padding:7px 10px}.topbar{gap:8px}.pill{padding:6px 9px}}
 @media(min-width:760px){.screen:not(.game-screen){padding-bottom:26px}.nav{position:static;max-width:480px;margin:0 auto 14px;border:1px solid var(--line);border-radius:16px}.board-shell{max-width:550px;align-self:center}.game-area{padding-top:12px}.game-top{padding-inline:max(16px,calc((100vw - 900px)/2))}}
-.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#c91f42;color:#fff;border-radius:7px;padding:2px 8px;font-weight:1000;font-size:.72em;letter-spacing:.03em;vertical-align:middle;margin-right:7px;box-shadow:0 2px 8px #c91f4244}
+.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#c91f42;color:#fff;border-radius:7px;padding:3px 9px;font-weight:1000;font-size:11px;letter-spacing:.04em;vertical-align:middle;margin-right:8px;box-shadow:0 2px 8px #c91f4244}
 .sq.hint-from{box-shadow:inset 0 0 0 4px #35d39a;z-index:1}
 .sq.hint-to{box-shadow:inset 0 0 0 4px #ffca69;z-index:1}
 .btn.hint{background:linear-gradient(135deg,#2a4a3a,#1a3a2a);border:1px solid #35d39a66;color:#9dffd0}
@@ -210,6 +210,8 @@ const FIREBASE_CONFIG = {
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const VALUES = {p:1,n:3,b:3,r:5,q:9,k:0};
 const TIME_CONTROLS = ["1|0","3|0","5|0","10|0","15|10","0|0"];
+const STOCKFISH_JS = "stockfish-19-lite-single.js";
+const STOCKFISH_DEPTH = 14;
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const otherColor = color => color === "w" ? "b" : "w";
@@ -301,10 +303,19 @@ async function resumeSavedRoom() {
     if (!room || room.schema !== 2 || (room.hostUid !== user.uid && room.guestUid !== user.uid)) {
       safeLocalRemove(`kl_activeRoom_${user.uid}`); return;
     }
-    if (room.status === "open" && room.hostUid === user.uid) {
-      if (room.queue) activeQueueKey = `${String(room.tc||selectedTc).replace("|","_")}_${Number(room.stake||0)}`;
-      startWaitingRoom(code,!!room.queue);
-      toast("Your waiting room was restored.");
+    // Never auto-rejoin matchmaking / open waiting rooms on page load — only restore live or just-ended games.
+    if (room.status === "open") {
+      if (room.queue && room.hostUid === user.uid) {
+        try {
+          await fbDb.ref(`knightline/rooms/${code}`).transaction(r => {
+            if (!r || r.status !== "open" || r.hostUid !== user.uid) return;
+            return {...r,status:"ended",public:false,queue:false,result:"cancelled",endReason:"Host left matchmaking",updatedAt:nowServer()};
+          }, undefined, false);
+          const qKey = `${String(room.tc||"3|0").replace("|","_")}_${Number(room.stake||0)}`;
+          await fbDb.ref(`knightline/matchQueues/${qKey}/seekers/${user.uid}`).remove().catch(()=>{});
+        } catch {}
+      }
+      safeLocalRemove(`kl_activeRoom_${user.uid}`);
       return;
     }
     if (room.status === "playing" || room.status === "ended") {
@@ -1172,43 +1183,182 @@ function chooseAiMove() {
   const top=scored.slice(0,Math.min(scored.length,game.aiLevel===2?4:2));
   return top[Math.floor(Math.random()*top.length)].move;
 }
-function chooseBestMove() {
-  if(!game||!game.chess) return null;
-  const legal=game.chess.moves({verbose:true}); if(!legal.length) return null;
-  const perspective=game.chess.turn();
-  let best=null, bestScore=-Infinity;
-  for(const move of legal) {
-    const copy=new Chess(game.chess.fen());
-    try { copy.move({from:move.from,to:move.to,promotion:move.promotion}); } catch { continue; }
-    let score=evaluatePosition(copy,perspective);
-    if(!copy.isGameOver()) {
-      const replies=copy.moves({verbose:true});
-      let worst=Infinity;
-      for(const reply of replies.slice(0,36)) {
-        const after=new Chess(copy.fen());
-        try { after.move({from:reply.from,to:reply.to,promotion:reply.promotion}); } catch { continue; }
-        worst=Math.min(worst,evaluatePosition(after,perspective));
-      }
-      if(Number.isFinite(worst)) score=worst;
-    }
-    if(move.captured) score+=0.6;
-    if(move.san&&move.san.includes("+")) score+=0.4;
-    if(score>bestScore){ bestScore=score; best=move; }
+let stockfishWorker = null;
+let stockfishReady = null;
+let stockfishBusy = false;
+
+function getStockfishScriptUrl() {
+  try {
+    return new URL(STOCKFISH_JS, window.location.href).href;
+  } catch {
+    return STOCKFISH_JS;
   }
-  return best;
 }
-function showBestMove() {
-  if(!profile.gm){ toast("GM feature only."); return; }
-  if(!game||game.over||game.watch){ toast("No active game."); return; }
-  if(game.mode!=="local" && game.chess.turn()!==game.color){ toast("Wait for your turn to get a hint."); return; }
-  const move=chooseBestMove();
-  if(!move){ toast("No legal moves."); return; }
-  game.hintMove={from:move.from,to:move.to,promotion:move.promotion||null};
-  drawBoard();
-  const promo=move.promotion?`=${move.promotion.toUpperCase()}`:"";
-  toast(`Best move: ${move.from} → ${move.to}${promo}`, 3200);
-  clearTimeout(showBestMove._clear);
-  showBestMove._clear=setTimeout(()=>{ if(game){ game.hintMove=null; drawBoard(); } }, 4500);
+
+function ensureStockfish() {
+  if (stockfishReady) return stockfishReady;
+  stockfishReady = new Promise((resolve, reject) => {
+    let resolved = false;
+    const finish = (ok, err) => {
+      if (resolved) return;
+      resolved = true;
+      if (ok) resolve(stockfishWorker);
+      else reject(err || new Error("Stockfish failed to start"));
+    };
+    try {
+      stockfishWorker = new Worker(getStockfishScriptUrl());
+    } catch (e) {
+      finish(false, e);
+      return;
+    }
+    const bootTimer = setTimeout(() => finish(false, new Error("Stockfish timed out loading")), 20000);
+    stockfishWorker.onmessage = (ev) => {
+      const line = typeof ev.data === "string" ? ev.data : (ev.data && ev.data.text) || "";
+      if (!line) return;
+      if (line === "uciok" || line.startsWith("id name") || line === "readyok") {
+        // wait for readyok ideally
+      }
+      if (line === "readyok") {
+        clearTimeout(bootTimer);
+        finish(true);
+      }
+      if (stockfishWorker._lineHandler) stockfishWorker._lineHandler(line);
+    };
+    stockfishWorker.onerror = (e) => {
+      clearTimeout(bootTimer);
+      finish(false, e?.message ? new Error(e.message) : new Error("Stockfish worker error"));
+    };
+    stockfishWorker.postMessage("uci");
+    stockfishWorker.postMessage("isready");
+    // Some builds reply readyok only after isready; also accept uciok as soft-ready.
+    stockfishWorker.postMessage("ucinewgame");
+    setTimeout(() => {
+      if (!resolved) {
+        // Engine may still work even if readyok was missed
+        clearTimeout(bootTimer);
+        finish(true);
+      }
+    }, 2500);
+  });
+  return stockfishReady;
+}
+
+function stockfishAnalyze(fen, depth = STOCKFISH_DEPTH) {
+  return ensureStockfish().then(() => new Promise((resolve, reject) => {
+    if (stockfishBusy) {
+      try { stockfishWorker.postMessage("stop"); } catch {}
+    }
+    stockfishBusy = true;
+    let bestmove = null;
+    let lastPv = null;
+    let lastScore = null;
+    const timer = setTimeout(() => {
+      stockfishWorker._lineHandler = null;
+      stockfishBusy = false;
+      try { stockfishWorker.postMessage("stop"); } catch {}
+      if (bestmove) resolve({ bestmove, score: lastScore, pv: lastPv });
+      else reject(new Error("Stockfish analysis timed out"));
+    }, 12000);
+    stockfishWorker._lineHandler = (line) => {
+      if (line.startsWith("info ") && line.includes(" pv ")) {
+        const m = line.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/i);
+        if (m) lastPv = m[1].toLowerCase();
+        const sm = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/i);
+        if (sm) lastScore = { type: sm[1].toLowerCase(), value: Number(sm[2]) };
+      }
+      if (line.startsWith("bestmove ")) {
+        clearTimeout(timer);
+        stockfishWorker._lineHandler = null;
+        stockfishBusy = false;
+        const parts = line.split(/\s+/);
+        bestmove = (parts[1] || "").toLowerCase();
+        if (!bestmove || bestmove === "(none)") {
+          reject(new Error("No best move"));
+          return;
+        }
+        resolve({ bestmove, score: lastScore, pv: lastPv });
+      }
+    };
+    try {
+      stockfishWorker.postMessage("stop");
+      stockfishWorker.postMessage("ucinewgame");
+      stockfishWorker.postMessage(`position fen ${fen}`);
+      stockfishWorker.postMessage(`go depth ${depth}`);
+    } catch (e) {
+      clearTimeout(timer);
+      stockfishWorker._lineHandler = null;
+      stockfishBusy = false;
+      reject(e);
+    }
+  }));
+}
+
+function parseUciMove(uci) {
+  if (!uci || typeof uci !== "string" || uci.length < 4) return null;
+  const from = uci.slice(0, 2);
+  const to = uci.slice(2, 4);
+  const promotion = uci.length > 4 ? uci[4].toLowerCase() : null;
+  if (!/^[a-h][1-8]$/.test(from) || !/^[a-h][1-8]$/.test(to)) return null;
+  return { from, to, promotion };
+}
+
+function formatEngineScore(score) {
+  if (!score) return "";
+  if (score.type === "mate") return `Mate in ${Math.abs(score.value)}`;
+  const pawns = (score.value / 100).toFixed(1);
+  return `${score.value >= 0 ? "+" : ""}${pawns}`;
+}
+
+async function showBestMove() {
+  if (!profile.gm) { toast("GM feature only."); return; }
+  if (!game || game.over || game.watch) { toast("No active game."); return; }
+  if (game.mode !== "local" && game.chess.turn() !== game.color) { toast("Wait for your turn to get a hint."); return; }
+  if (showBestMove._running) { toast("Already analyzing…"); return; }
+  showBestMove._running = true;
+  const hintBtn = $("btn-hint");
+  const prevLabel = hintBtn ? hintBtn.textContent : "";
+  if (hintBtn) { hintBtn.disabled = true; hintBtn.textContent = "Analyzing…"; }
+  toast("Stockfish is thinking…", 1800);
+  try {
+    const fen = game.chess.fen();
+    const result = await stockfishAnalyze(fen, STOCKFISH_DEPTH);
+    const move = parseUciMove(result.bestmove);
+    if (!move) throw new Error("Could not parse engine move");
+    // Validate it's legal on current board
+    const legal = game.chess.moves({ square: move.from, verbose: true }).some(m => m.to === move.to && (!move.promotion || m.promotion === move.promotion));
+    if (!legal) throw new Error("Engine move is not legal on this board");
+    game.hintMove = { from: move.from, to: move.to, promotion: move.promotion || null };
+    drawBoard();
+    const promo = move.promotion ? `=${move.promotion.toUpperCase()}` : "";
+    const scoreTxt = formatEngineScore(result.score);
+    toast(`Best move: ${move.from} → ${move.to}${promo}${scoreTxt ? `  (${scoreTxt})` : ""}`, 4200);
+    clearTimeout(showBestMove._clear);
+    showBestMove._clear = setTimeout(() => { if (game) { game.hintMove = null; drawBoard(); } }, 6000);
+  } catch (e) {
+    console.warn("Stockfish hint failed", e);
+    // Fallback to shallow internal eval so the button never fully dies
+    try {
+      const legal = game.chess.moves({ verbose: true });
+      if (legal.length) {
+        const perspective = game.chess.turn();
+        let best = legal[0], bestScore = -Infinity;
+        for (const m of legal) {
+          const copy = new Chess(game.chess.fen());
+          try { copy.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch { continue; }
+          const sc = evaluatePosition(copy, perspective) + (m.captured ? 0.5 : 0);
+          if (sc > bestScore) { bestScore = sc; best = m; }
+        }
+        game.hintMove = { from: best.from, to: best.to, promotion: best.promotion || null };
+        drawBoard();
+        toast(`Best move (fallback): ${best.from} → ${best.to}`, 3500);
+      } else toast("No legal moves.");
+    } catch {
+      toast(e.message || "Could not analyze position. Make sure stockfish files are next to the HTML.");
+    }
+  } finally {
+    showBestMove._running = false;
+    if (hintBtn) { hintBtn.disabled = false; hintBtn.textContent = prevLabel || "Best move"; }
+  }
 }
 function playComputerMove() {
   if(!game||game.over||game.mode!=="ai"||game.chess.turn()===game.color) return;
