@@ -81,6 +81,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:390px){.wrap{width:calc(100% - 22px)}.game-area{width:calc(100% - 12px);gap:5px}.clock{min-width:78px;font-size:18px;padding:7px 10px}.topbar{gap:8px}.pill{padding:6px 9px}}
 @media(min-width:760px){.screen:not(.game-screen){padding-bottom:26px}.nav{position:static;max-width:480px;margin:0 auto 14px;border:1px solid var(--line);border-radius:16px}.board-shell{max-width:550px;align-self:center}.game-area{padding-top:12px}.game-top{padding-inline:max(16px,calc((100vw - 900px)/2))}}
 .gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#c91f42;color:#fff;border-radius:7px;padding:3px 9px;font-weight:1000;font-size:11px;letter-spacing:.04em;vertical-align:middle;margin-right:8px;box-shadow:0 2px 8px #c91f4244}
+.rating-tag{color:var(--muted);font-weight:750;font-size:.92em;margin-left:4px}
 .sq.hint-from{box-shadow:inset 0 0 0 4px #35d39a;z-index:1}
 .sq.hint-to{box-shadow:inset 0 0 0 4px #ffca69;z-index:1}
 .btn.hint{background:linear-gradient(135deg,#2a4a3a,#1a3a2a);border:1px solid #35d39a66;color:#9dffd0}
@@ -867,8 +868,17 @@ function renderGameHeader() {
   const hostIsMe = !!(game.room && game.room.hostUid===user?.uid);
   const youIsGM = game.online ? (hostIsMe ? game.room?.hostGM : game.room?.guestGM) : profile.gm;
   const oppIsGM = game.online ? (hostIsMe ? game.room?.guestGM : game.room?.hostGM) : false;
-  $("you-name").innerHTML=(youIsGM?'<span class="gm-badge">GM</span>':"")+escapeHtml(youName); $("you-sub").textContent=colorName(you);
-  $("opp-name").innerHTML=(oppIsGM?'<span class="gm-badge">GM</span>':"")+escapeHtml(game.oppName||"Opponent"); $("opp-sub").textContent=`${colorName(opp)}${game.oppRating?` · ${game.oppRating}`:""}`;
+  const youRating = game.online
+    ? (hostIsMe ? (game.room?.hostRating ?? profile.rating) : (game.room?.guestRating ?? profile.rating))
+    : profile.rating;
+  const oppRating = game.oppRating != null ? game.oppRating : null;
+  const ratingSpan = (n) => (n != null && Number.isFinite(Number(n)))
+    ? ` <span class="rating-tag">${Number(n)}</span>`
+    : "";
+  $("you-name").innerHTML=(youIsGM?'<span class="gm-badge">GM</span>':"")+escapeHtml(youName)+ratingSpan(youRating);
+  $("you-sub").textContent=colorName(you);
+  $("opp-name").innerHTML=(oppIsGM?'<span class="gm-badge">GM</span>':"")+escapeHtml(game.oppName||"Opponent")+ratingSpan(oppRating);
+  $("opp-sub").textContent=colorName(opp);
   $("btn-resign").textContent=game.online?"Resign":"End game";
   $("btn-draw").disabled=!game.online || game.watch;
   // Best-move button is private to the signed-in account that activated GM; badge is public via hostGM/guestGM.
