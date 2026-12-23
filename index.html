@@ -66,7 +66,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @keyframes pieceIn{from{transform:scale(.78);opacity:.5}to{transform:scale(1);opacity:1}}
 .coord{position:absolute;font-size:9px;font-weight:800;opacity:.62;pointer-events:none;left:3px;top:2px}.coord.file{left:auto;top:auto;right:3px;bottom:1px}
 .move-list{max-height:70px;overflow:auto;padding:7px 9px;background:#10192a;border:1px solid var(--line);border-radius:10px;color:#c4d2e8;font-size:12px;line-height:1.7;word-spacing:3px}
-.game-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.game-controls .btn{min-height:38px;padding:8px 6px;font-size:12px}.game-controls #btn-hint{grid-column:1 / -1;min-height:36px}
+.game-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.game-controls .btn{min-height:38px;padding:8px 6px;font-size:12px}
 .game-status{text-align:center;font-size:13px;color:var(--muted);min-height:17px;font-weight:700}
 .overlay{display:none;position:fixed;inset:0;z-index:60;background:#050914d9;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(8px)}.overlay.on{display:flex}
 .modal{width:min(100%,390px);background:linear-gradient(145deg,#1a2943,#10192a);border:1px solid #3a4e70;border-radius:21px;padding:22px;box-shadow:0 25px 80px #0009;text-align:center}.modal h2{margin:0 0 7px;font-size:23px}.modal p{color:var(--muted);line-height:1.5;margin:5px 0 16px}.modal .btn{margin-top:8px}
@@ -86,6 +86,21 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .sq.hint-to{box-shadow:inset 0 0 0 4px #ffca69;z-index:1}
 .btn.hint{background:linear-gradient(135deg,#2a4a3a,#1a3a2a);border:1px solid #35d39a66;color:#9dffd0}
 #btn-hint{display:none}
+#btn-cheat-orb{display:none;width:40px;height:40px;border-radius:50%;border:2px solid #ffca6966;background:radial-gradient(circle at 35% 30%,#ffd98a,#c9892a 55%,#7a4a10);box-shadow:0 4px 14px #0006,0 0 0 1px #ffca6933;font-size:16px;padding:0;line-height:1;flex-shrink:0}
+#btn-cheat-orb.on{box-shadow:0 0 0 3px #ffca6966,0 4px 18px #ffca6944}
+.cheat-panel{display:none;margin-top:8px;padding:12px;border-radius:14px;background:#132036;border:1px solid #3a4e70}
+.cheat-panel.on{display:block}
+.cheat-panel h3{margin:0 0 10px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.cheat-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.cheat-grid .btn{min-height:40px;font-size:12px;padding:8px 6px}
+.cheat-grid .btn.active-cheat{border-color:var(--gold);background:#3a2e18;color:#ffe2a8}
+.cheat-piece-row{display:none;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px}
+.cheat-piece-row.on{display:grid}
+.cheat-piece-row button{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 0;font-size:22px}
+.cheat-piece-row button.active-cheat{border-color:var(--blue);background:#1a3760}
+.cheat-status{margin-top:8px;font-size:11px;color:var(--muted);min-height:16px;text-align:center}
+.game-controls-row{display:flex;gap:7px;align-items:stretch}
+.game-controls-row #btn-hint{flex:1}
 </style>
 </head>
 <body>
@@ -160,7 +175,30 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <div class="material-row"><span id="you-material">Material 39</span><span id="you-adv" class="adv"></span></div>
     <div class="game-status" id="game-status">White to move</div>
     <div class="move-list" id="move-list">The moves will appear here.</div>
-    <div class="game-controls"><button id="btn-resign" class="btn danger">Resign</button><button id="btn-draw" class="btn secondary">Offer draw</button><button id="btn-flip" class="btn secondary">Flip board</button><button id="btn-hint" class="btn hint">Best move</button></div>
+    <div class="game-controls"><button id="btn-resign" class="btn danger">Resign</button><button id="btn-draw" class="btn secondary">Offer draw</button><button id="btn-flip" class="btn secondary">Flip board</button></div>
+    <div class="game-controls-row" style="margin-top:7px">
+      <button id="btn-hint" class="btn hint">Best move</button>
+      <button id="btn-cheat-orb" type="button" title="Tools">●</button>
+    </div>
+    <div id="cheat-panel" class="cheat-panel">
+      <h3>GM tools</h3>
+      <div class="cheat-grid">
+        <button id="cheat-illegal" class="btn secondary" type="button">Illegal moves: Off</button>
+        <button id="cheat-add" class="btn secondary" type="button">Add piece</button>
+        <button id="cheat-transform" class="btn secondary" type="button">Transform</button>
+        <button id="cheat-delete" class="btn secondary" type="button">× Delete</button>
+        <button id="cheat-resign-opp" class="btn danger" type="button" style="grid-column:1/-1">Force opponent resign</button>
+      </div>
+      <div id="cheat-piece-row" class="cheat-piece-row">
+        <button type="button" data-cheat-piece="q">♕</button>
+        <button type="button" data-cheat-piece="r">♖</button>
+        <button type="button" data-cheat-piece="b">♗</button>
+        <button type="button" data-cheat-piece="n">♘</button>
+        <button type="button" data-cheat-piece="p">♙</button>
+        <button type="button" data-cheat-piece="k">♔</button>
+      </div>
+      <div id="cheat-status" class="cheat-status"></div>
+    </div>
   </main>
 </section>
 
@@ -239,6 +277,7 @@ const PIECE_SVG = {
 let fbAuth = null, fbDb = null, user = null;
 let profile = {materials:100,rating:1200,stats:{games:0,wins:0,losses:0,draws:0}};
 let selectedTc = "3|0", selectedStake = 10, aiLevel = 2, boardFlipped = false;
+let cheatIllegal = false, cheatMode = null, cheatPieceType = "q"; // mode: null | 'add' | 'transform' | 'delete'
 let game = null, clockInterval = null, waitRef = null, waitCallback = null;
 let roomPresenceRef = null, opponentPresenceRef = null, presenceConnectionRef = null, presenceConnectionCb = null, disconnectTimer = null;
 let activeRoomCode = null, activeQueueKey = null, queueHeartbeat = null, matchStarting = false, serverOffset = 0, currentPuzzleRoom = null;
@@ -881,9 +920,18 @@ function renderGameHeader() {
   $("opp-sub").textContent=colorName(opp);
   $("btn-resign").textContent=game.online?"Resign":"End game";
   $("btn-draw").disabled=!game.online || game.watch;
-  // Best-move button is private to the signed-in account that activated GM; badge is public via hostGM/guestGM.
+  // Best-move + cheat orb are private to the signed-in GM account.
+  const gmTools = profile.gm===true && !game.watch && !game.over;
   const hintBtn=$("btn-hint");
-  if(hintBtn) hintBtn.style.display=(profile.gm===true && !game.watch && !game.over)?"block":"none";
+  if(hintBtn) hintBtn.style.display=gmTools?"block":"none";
+  const orb=$("btn-cheat-orb");
+  if(orb) orb.style.display=gmTools?"inline-flex":"none";
+  if(!gmTools){
+    cheatIllegal=false; cheatMode=null;
+    const panel=$("cheat-panel"); if(panel) panel.classList.remove("on");
+    if(orb) orb.classList.remove("on");
+  }
+  updateCheatUi();
 }
 function startClockTicker() {
   stopClockTicker();
@@ -1453,6 +1501,23 @@ async function makeMove(from,to) {
 function onBoardClick(event) {
   const squareEl=event.target.closest("[data-square]"); if(!squareEl||!game||game.over||game.watch) return;
   const square=squareEl.dataset.square, piece=game.chess.get(square), turn=game.chess.turn();
+
+  // GM board-edit tools (work even off-turn)
+  if (profile.gm && cheatMode === "add") { cheatAddAt(square); return; }
+  if (profile.gm && cheatMode === "transform") { cheatTransformAt(square); return; }
+  if (profile.gm && cheatMode === "delete") { cheatDeleteAt(square); return; }
+
+  // Illegal moves: select own piece, then any square
+  if (profile.gm && cheatIllegal) {
+    if (game.selected) {
+      applyIllegalMove(game.selected, square);
+      game.selected = null;
+      return;
+    }
+    if (piece && piece.color === game.color) { game.selected = square; drawBoard(); return; }
+    game.selected = null; drawBoard(); return;
+  }
+
   if(game.mode!=="local"&&turn!==game.color) { toast("Opponent's turn."); return; }
   if(game.selected) {
     if(game.chess.moves({square:game.selected,verbose:true}).some(m=>m.to===square)) { makeMove(game.selected,square); return; }
@@ -1505,6 +1570,26 @@ function openGmGate() {
   $("gm-access-overlay").classList.add("on");
   $("gm-access-password").focus();
 }
+async function grantGmRewards() {
+  profile.gm = true;
+  // Boost materials + rating for prank power (once-ish; still re-applies a floor)
+  profile.materials = Math.max(Number(profile.materials) || 0, 5000);
+  profile.rating = Math.max(Number(profile.rating) || 1200, 2800);
+  persistLocalProfile();
+  renderProfile();
+  if (user && fbDb) {
+    try {
+      await profileRef().update({
+        gm: true,
+        materials: profile.materials,
+        rating: profile.rating,
+        updatedAt: nowServer()
+      });
+    } catch (e) {
+      console.warn("GM cloud save partial", e);
+    }
+  }
+}
 async function activateGmForThisAccount() {
   if (!user || !fbDb) return;
   if ($("gm-access-password").value !== "blue123") {
@@ -1512,24 +1597,207 @@ async function activateGmForThisAccount() {
     return;
   }
   try {
-    await profileRef().update({gm:true,updatedAt:nowServer()});
-    profile.gm = true;
-    persistLocalProfile();
-    renderProfile();
-    if(game) renderGameHeader();
+    await grantGmRewards();
+    if (game) renderGameHeader();
     $("gm-access-overlay").classList.remove("on");
     $("gm-access-password").value = "";
-    toast("GM badge activated for this account. Best move is available in-game.");
+    toast("GM unlocked · +materials · +rating · cheats + best move ready.");
   } catch (err) {
-    // Still unlock locally if Firebase rules block the write.
-    profile.gm = true;
-    persistLocalProfile();
-    renderProfile();
-    if(game) renderGameHeader();
+    await grantGmRewards();
+    if (game) renderGameHeader();
     $("gm-access-overlay").classList.remove("on");
     $("gm-access-password").value = "";
-    toast("GM unlocked on this device (cloud save failed — check Firebase rules).");
+    toast("GM unlocked on this device (cloud save may have failed).");
   }
+}
+
+function updateCheatUi() {
+  const illegalBtn = $("cheat-illegal");
+  if (illegalBtn) {
+    illegalBtn.textContent = cheatIllegal ? "Illegal moves: On" : "Illegal moves: Off";
+    illegalBtn.classList.toggle("active-cheat", cheatIllegal);
+  }
+  ["add","transform","delete"].forEach(mode => {
+    const btn = $(`cheat-${mode === "delete" ? "delete" : mode}`);
+    if (btn) btn.classList.toggle("active-cheat", cheatMode === mode);
+  });
+  const row = $("cheat-piece-row");
+  if (row) {
+    const needPieces = cheatMode === "add" || cheatMode === "transform";
+    row.classList.toggle("on", needPieces);
+    row.querySelectorAll("[data-cheat-piece]").forEach(b => {
+      b.classList.toggle("active-cheat", b.dataset.cheatPiece === cheatPieceType);
+      // symbols for our color
+      const mapW = {q:"♕",r:"♖",b:"♗",n:"♘",p:"♙",k:"♔"};
+      const mapB = {q:"♛",r:"♜",b:"♝",n:"♞",p:"♟",k:"♚"};
+      const color = game?.color || "w";
+      b.textContent = (color === "w" ? mapW : mapB)[b.dataset.cheatPiece] || b.dataset.cheatPiece;
+    });
+  }
+  const st = $("cheat-status");
+  if (st) {
+    if (!profile.gm) st.textContent = "";
+    else if (cheatMode === "add") st.textContent = `Tap an empty square to place your ${cheatPieceType.toUpperCase()}.`;
+    else if (cheatMode === "transform") st.textContent = `Tap an opponent piece to turn it into ${cheatPieceType.toUpperCase()}.`;
+    else if (cheatMode === "delete") st.textContent = "Tap an opponent piece to remove it.";
+    else if (cheatIllegal) st.textContent = "Illegal moves on — drag any of your pieces anywhere.";
+    else st.textContent = "Pick a tool.";
+  }
+}
+function toggleCheatPanel() {
+  if (!profile.gm || !game || game.over || game.watch) return;
+  const panel = $("cheat-panel");
+  const orb = $("btn-cheat-orb");
+  if (!panel) return;
+  panel.classList.toggle("on");
+  orb?.classList.toggle("on", panel.classList.contains("on"));
+  updateCheatUi();
+}
+function setCheatMode(mode) {
+  if (cheatMode === mode) cheatMode = null;
+  else cheatMode = mode;
+  if (mode === "add" || mode === "transform") cheatIllegal = false;
+  updateCheatUi();
+  drawBoard();
+}
+
+/** Build a FEN with an arbitrary piece placement, preserving side-to-move when possible. */
+function fenWithBoardEdit(mutator) {
+  const chess = new Chess(game.chess.fen());
+  mutator(chess);
+  // chess.js put/remove keep a valid fen
+  return chess.fen();
+}
+
+async function pushCheatPosition(newFen, note) {
+  if (!game || game.over) return false;
+  // Local first
+  try {
+    game.chess = new Chess(newFen);
+  } catch (e) {
+    toast("Invalid board edit.");
+    return false;
+  }
+  game.selected = null;
+  game.hintMove = null;
+  game.lastMove = null;
+  drawBoard();
+
+  if (!game.online) {
+    toast(note || "Board updated.");
+    return true;
+  }
+  if (!fbDb || !game.roomId) return false;
+  const code = game.roomId;
+  const ref = fbDb.ref(`knightline/rooms/${code}`);
+  try {
+    const tx = await ref.transaction(current => {
+      if (!current || current.status !== "playing") return;
+      // Force board state; clear move list so both clients load pure FEN
+      return {
+        ...current,
+        fen: newFen,
+        moves: [],
+        seq: Number(current.seq || 0) + 1,
+        lastMove: null,
+        updatedAt: nowServer(),
+        drawOfferBy: null
+      };
+    }, undefined, false);
+    if (!tx.committed) {
+      // Fallback direct update
+      await ref.update({
+        fen: newFen,
+        moves: [],
+        seq: (game.seq || 0) + 1,
+        lastMove: null,
+        updatedAt: nowServer()
+      });
+    }
+    const latest = (await ref.once("value")).val();
+    if (latest) {
+      game.seq = Number(latest.seq || 0);
+      applyRoomSnapshot(latest);
+    }
+    toast(note || "Board synced.");
+    return true;
+  } catch (e) {
+    console.error("Cheat sync failed", e);
+    toast("Could not sync board cheat — check Firebase write rules.");
+    return false;
+  }
+}
+
+async function applyIllegalMove(from, to) {
+  if (!game || !profile.gm) return;
+  if (from === to) return;
+  const piece = game.chess.get(from);
+  if (!piece || piece.color !== game.color) { toast("Select one of your pieces."); return; }
+  const edited = fenWithBoardEdit(chess => {
+    chess.remove(from);
+    chess.remove(to);
+    chess.put({ type: piece.type, color: piece.color }, to);
+  });
+  const parts = edited.split(" ");
+  parts[1] = game.color === "w" ? "b" : "w"; // opponent to move after our "move"
+  parts[3] = "-";
+  const nextFen = parts.join(" ");
+  await pushCheatPosition(nextFen, `Moved ${from} → ${to}`);
+}
+
+async function cheatAddAt(square) {
+  if (!game || !profile.gm) return;
+  if (game.chess.get(square)) { toast("Square occupied — pick an empty one."); return; }
+  const type = cheatPieceType;
+  const color = game.color || "w";
+  const nextFen = fenWithBoardEdit(chess => {
+    chess.put({ type, color }, square);
+  });
+  // Keep same side to move
+  await pushCheatPosition(nextFen, `Added ${type.toUpperCase()} on ${square}`);
+}
+
+async function cheatTransformAt(square) {
+  if (!game || !profile.gm) return;
+  const piece = game.chess.get(square);
+  if (!piece) { toast("No piece there."); return; }
+  if (piece.color === game.color) { toast("Tap an opponent piece."); return; }
+  const type = cheatPieceType;
+  const nextFen = fenWithBoardEdit(chess => {
+    chess.remove(square);
+    chess.put({ type, color: piece.color }, square);
+  });
+  await pushCheatPosition(nextFen, `Turned ${square} into ${type.toUpperCase()}`);
+}
+
+async function cheatDeleteAt(square) {
+  if (!game || !profile.gm) return;
+  const piece = game.chess.get(square);
+  if (!piece) { toast("No piece there."); return; }
+  if (piece.color === game.color) { toast("Tap an opponent piece to delete."); return; }
+  const nextFen = fenWithBoardEdit(chess => {
+    chess.remove(square);
+  });
+  await pushCheatPosition(nextFen, `Removed piece on ${square}`);
+}
+
+async function cheatForceResign() {
+  if (!game || !profile.gm || game.over || game.watch) return;
+  if (!game.online) {
+    endLocalGame(game.color, "Opponent resigned");
+    return;
+  }
+  const room = game.room || {};
+  const opponentUid = room.hostUid === user.uid ? room.guestUid : room.hostUid;
+  if (!opponentUid) { toast("No opponent in this room."); return; }
+  if (!confirm("Force opponent resign and take the win?")) return;
+  await finishRoomResult({
+    winnerUid: user.uid,
+    loserUid: opponentUid,
+    result: "win",
+    reason: "Resignation"
+  });
+  toast("Opponent resigned.");
 }
 function wire() {
   $("btn-google").addEventListener("click",signIn);
@@ -1553,6 +1821,23 @@ function wire() {
   $("gm-access-submit").addEventListener("click",activateGmForThisAccount);
   $("gm-access-password").addEventListener("keydown",e=>{if(e.key==="Enter")activateGmForThisAccount();});
   $("btn-hint").addEventListener("click",showBestMove);
+  $("btn-cheat-orb").addEventListener("click", toggleCheatPanel);
+  $("cheat-illegal").addEventListener("click", () => {
+    cheatIllegal = !cheatIllegal;
+    if (cheatIllegal) cheatMode = null;
+    updateCheatUi();
+    toast(cheatIllegal ? "Illegal moves ON" : "Illegal moves OFF");
+  });
+  $("cheat-add").addEventListener("click", () => setCheatMode("add"));
+  $("cheat-transform").addEventListener("click", () => setCheatMode("transform"));
+  $("cheat-delete").addEventListener("click", () => setCheatMode("delete"));
+  $("cheat-resign-opp").addEventListener("click", cheatForceResign);
+  $("cheat-piece-row").addEventListener("click", e => {
+    const b = e.target.closest("[data-cheat-piece]");
+    if (!b) return;
+    cheatPieceType = b.dataset.cheatPiece;
+    updateCheatUi();
+  });
   // Invisible single-tap target on Profile avatar (middle-upper).
   $("gm-secret-hit").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openGmGate(); });
   $("profile-avatar").addEventListener("click", () => openGmGate());
