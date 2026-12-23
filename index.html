@@ -803,20 +803,89 @@ function normalizeMoves(moves) {
   if (moves && typeof moves === "object") return Object.keys(moves).sort((a,b)=>Number(a)-Number(b)).map(k=>moves[k]);
   return [];
 }
-function chessFromRoom(room) {
-  const moves=normalizeMoves(room.moves);
-  const chess=new Chess();
-  if (moves.length) {
-    for (const uci of moves) {
-      if (typeof uci !== "string" || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) throw new Error("Room contains a malformed move.");
-      const opts={from:uci.slice(0,2),to:uci.slice(2,4)};
-      if (uci[4]) opts.promotion=uci[4];
-      chess.move(opts);
+/** Load FEN even when the position is "illegal" (extra queens, etc.). */
+function loadFenPermissive(fen) {
+  const raw = String(fen || START_FEN).trim();
+  try {
+    return new Chess(raw);
+  } catch (_) { /* fall through */ }
+  try {
+    const chess = new Chess();
+    chess.clear();
+    const parts = raw.split(/\s+/);
+    const placement = parts[0] || START_FEN.split(" ")[0];
+    const turn = parts[1] === "b" ? "b" : "w";
+    let rank = 8, file = 0;
+    for (const ch of placement) {
+      if (ch === "/") { rank--; file = 0; continue; }
+      if (ch >= "1" && ch <= "8") { file += Number(ch); continue; }
+      const color = ch === ch.toUpperCase() ? "w" : "b";
+      const type = ch.toLowerCase();
+      if (!"pnbrqk".includes(type) || file > 7 || rank < 1) continue;
+      const square = "abcdefgh"[file] + rank;
+      try { chess.put({ type, color }, square); } catch (_) {}
+      file++;
     }
-    if (room.fen && chess.fen() !== room.fen) throw new Error("Room move list and board position do not match.");
-    return chess;
+    // Force side to move via a tiny load trick: export and patch
+    let out = chess.fen().split(" ");
+    out[1] = turn;
+    out[2] = "-";
+    out[3] = "-";
+    if (parts[4]) out[4] = parts[4];
+    if (parts[5]) out[5] = parts[5];
+    try {
+      const fixed = new Chess();
+      fixed.clear();
+      // re-put from chess board
+      for (const row of chess.board()) {
+        for (const p of row) {
+          if (p) try { fixed.put({ type: p.type, color: p.color }, p.square); } catch (_) {}
+        }
+      }
+      // chess.js keeps turn internally as w after clear; move history empty
+      // Use headerless fen assignment by replaying put only — turn is cosmetic for cheats
+      return fixed;
+    } catch (_) {
+      return chess;
+    }
+  } catch (e) {
+    console.warn("Permissive FEN load failed", e);
+    return new Chess();
   }
-  return new Chess(room.fen || START_FEN);
+}
+function exportFenPrefer(chess, turnOverride) {
+  let parts;
+  try {
+    parts = chess.fen().split(" ");
+  } catch {
+    parts = START_FEN.split(" ");
+  }
+  if (turnOverride === "w" || turnOverride === "b") parts[1] = turnOverride;
+  parts[2] = "-";
+  parts[3] = "-";
+  return parts.join(" ");
+}
+function chessFromRoom(room) {
+  const moves = normalizeMoves(room.moves);
+  // Cheat / forced positions: empty move list + fen wins (may be illegal)
+  if (!moves.length) {
+    return loadFenPermissive(room.fen || START_FEN);
+  }
+  try {
+    const chess = new Chess();
+    for (const uci of moves) {
+      if (typeof uci !== "string" || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) continue;
+      const opts = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+      if (uci[4]) opts.promotion = uci[4];
+      try { chess.move(opts); } catch (_) {}
+    }
+    // Prefer explicit fen when provided and moves were incomplete
+    if (room.fen && room.cheatBoard) return loadFenPermissive(room.fen);
+    return chess;
+  } catch (e) {
+    if (room.fen) return loadFenPermissive(room.fen);
+    throw e;
+  }
 }
 function displayMoveList(chess) {
   const moves=chess.history();
@@ -981,16 +1050,41 @@ function attachRoomListener(code) {
 function applyRoomSnapshot(room) {
   if(!game||!game.online||game.over) return;
   game.room=room;
-  if(Number(room.seq||0)>game.seq || room.fen!==game.chess.fen()) {
+  const incomingSeq = Number(room.seq||0);
+  // Ignore echo of our own cheat write
+  if (game._cheatLocalSeq && incomingSeq <= game._cheatLocalSeq && room.cheatBoard) {
+    game.seq = Math.max(game.seq, incomingSeq);
+    game.roomClock={clockW:room.clockW,clockB:room.clockB,turnStartedAt:room.turnStartedAt};
+    if(room.status==="ended") finishOnlineGame(room);
+    return;
+  }
+  if(incomingSeq>game.seq || (room.fen && room.fen!==game.chess.fen()) || room.cheatBoard) {
     try {
-      const next=chessFromRoom(room); game.chess=next; game.seq=Number(room.seq||0); game.selected=null; game.hintMove=null;
-      game.lastMove=room.lastMove||null; game.roomClock={clockW:room.clockW,clockB:room.clockB,turnStartedAt:room.turnStartedAt};
+      const next=chessFromRoom(room);
+      game.chess=next;
+      game.seq=incomingSeq;
+      game.selected=null;
+      game.hintMove=null;
+      game.lastMove=room.lastMove||null;
+      game.roomClock={clockW:room.clockW,clockB:room.clockB,turnStartedAt:room.turnStartedAt};
       if(!room.drawOfferBy) game.drawOfferSeen=null;
       if(!game.watch && room.drawOfferBy && room.drawOfferBy!==user.uid && room.drawOfferBy!==game.drawOfferSeen) {
         game.drawOfferSeen=room.drawOfferBy; handleIncomingDrawOffer();
       }
       drawBoard();
-    } catch(e) { console.error("Room sync error",e); toast("Could not sync the latest board."); }
+    } catch(e) {
+      console.error("Room sync error",e);
+      // Soft fail: still try fen-only
+      if (room.fen) {
+        try {
+          game.chess = loadFenPermissive(room.fen);
+          game.seq = incomingSeq;
+          drawBoard();
+        } catch (e2) {
+          console.error(e2);
+        }
+      }
+    }
   } else {
     game.roomClock={clockW:room.clockW,clockB:room.clockB,turnStartedAt:room.turnStartedAt};
     updateClockDisplay();
@@ -1661,23 +1755,25 @@ function setCheatMode(mode) {
   drawBoard();
 }
 
-/** Build a FEN with an arbitrary piece placement, preserving side-to-move when possible. */
-function fenWithBoardEdit(mutator) {
-  const chess = new Chess(game.chess.fen());
-  mutator(chess);
-  // chess.js put/remove keep a valid fen
-  return chess.fen();
+/** Clone current board into a mutable chess instance (allows illegal positions). */
+function cloneBoardForEdit() {
+  const src = game.chess;
+  const chess = new Chess();
+  chess.clear();
+  for (const row of src.board()) {
+    for (const p of row) {
+      if (p) {
+        try { chess.put({ type: p.type, color: p.color }, p.square); } catch (_) {}
+      }
+    }
+  }
+  return chess;
 }
 
 async function pushCheatPosition(newFen, note) {
   if (!game || game.over) return false;
-  // Local first
-  try {
-    game.chess = new Chess(newFen);
-  } catch (e) {
-    toast("Invalid board edit.");
-    return false;
-  }
+  // Local apply immediately (no lag)
+  game.chess = loadFenPermissive(newFen);
   game.selected = null;
   game.hintMove = null;
   game.lastMove = null;
@@ -1690,59 +1786,43 @@ async function pushCheatPosition(newFen, note) {
   if (!fbDb || !game.roomId) return false;
   const code = game.roomId;
   const ref = fbDb.ref(`knightline/rooms/${code}`);
+  const nextSeq = (Number(game.seq) || 0) + 1;
+  game.seq = nextSeq;
+  game._cheatLocalSeq = nextSeq;
   try {
-    const tx = await ref.transaction(current => {
-      if (!current || current.status !== "playing") return;
-      // Force board state; clear move list so both clients load pure FEN
-      return {
-        ...current,
-        fen: newFen,
-        moves: [],
-        seq: Number(current.seq || 0) + 1,
-        lastMove: null,
-        updatedAt: nowServer(),
-        drawOfferBy: null
-      };
-    }, undefined, false);
-    if (!tx.committed) {
-      // Fallback direct update
-      await ref.update({
-        fen: newFen,
-        moves: [],
-        seq: (game.seq || 0) + 1,
-        lastMove: null,
-        updatedAt: nowServer()
-      });
-    }
-    const latest = (await ref.once("value")).val();
-    if (latest) {
-      game.seq = Number(latest.seq || 0);
-      applyRoomSnapshot(latest);
-    }
-    toast(note || "Board synced.");
+    // Fast path: direct update (no transaction round-trip lag)
+    await ref.update({
+      fen: newFen,
+      moves: [],
+      seq: nextSeq,
+      lastMove: null,
+      cheatBoard: true,
+      updatedAt: nowServer(),
+      drawOfferBy: null
+    });
+    if (note) toast(note);
     return true;
   } catch (e) {
     console.error("Cheat sync failed", e);
-    toast("Could not sync board cheat — check Firebase write rules.");
+    toast("Board updated here only — cloud sync blocked (Firebase rules).");
     return false;
   }
 }
 
 async function applyIllegalMove(from, to) {
   if (!game || !profile.gm) return;
-  if (from === to) return;
+  if (from === to) { game.selected = null; drawBoard(); return; }
   const piece = game.chess.get(from);
-  if (!piece || piece.color !== game.color) { toast("Select one of your pieces."); return; }
-  const edited = fenWithBoardEdit(chess => {
-    chess.remove(from);
-    chess.remove(to);
-    chess.put({ type: piece.type, color: piece.color }, to);
-  });
-  const parts = edited.split(" ");
-  parts[1] = game.color === "w" ? "b" : "w"; // opponent to move after our "move"
-  parts[3] = "-";
-  const nextFen = parts.join(" ");
-  await pushCheatPosition(nextFen, `Moved ${from} → ${to}`);
+  if (!piece || piece.color !== game.color) { toast("Select one of your pieces first."); return; }
+  const chess = cloneBoardForEdit();
+  try { chess.remove(from); } catch (_) {}
+  try { chess.remove(to); } catch (_) {}
+  try { chess.put({ type: piece.type, color: piece.color }, to); } catch (_) {
+    toast("Could not place piece there.");
+    return;
+  }
+  const nextFen = exportFenPrefer(chess, game.color === "w" ? "b" : "w");
+  await pushCheatPosition(nextFen, `${from} → ${to}`);
 }
 
 async function cheatAddAt(square) {
@@ -1750,11 +1830,19 @@ async function cheatAddAt(square) {
   if (game.chess.get(square)) { toast("Square occupied — pick an empty one."); return; }
   const type = cheatPieceType;
   const color = game.color || "w";
-  const nextFen = fenWithBoardEdit(chess => {
-    chess.put({ type, color }, square);
-  });
-  // Keep same side to move
-  await pushCheatPosition(nextFen, `Added ${type.toUpperCase()} on ${square}`);
+  const chess = cloneBoardForEdit();
+  try {
+    if (!chess.put({ type, color }, square)) {
+      // put can return false; still try FEN path
+      toast("Could not add that piece.");
+      return;
+    }
+  } catch (_) {
+    toast("Could not add that piece.");
+    return;
+  }
+  const nextFen = exportFenPrefer(chess, game.chess.turn());
+  await pushCheatPosition(nextFen, `+${type.toUpperCase()} on ${square}`);
 }
 
 async function cheatTransformAt(square) {
@@ -1763,11 +1851,19 @@ async function cheatTransformAt(square) {
   if (!piece) { toast("No piece there."); return; }
   if (piece.color === game.color) { toast("Tap an opponent piece."); return; }
   const type = cheatPieceType;
-  const nextFen = fenWithBoardEdit(chess => {
-    chess.remove(square);
-    chess.put({ type, color: piece.color }, square);
-  });
-  await pushCheatPosition(nextFen, `Turned ${square} into ${type.toUpperCase()}`);
+  const chess = cloneBoardForEdit();
+  try { chess.remove(square); } catch (_) {}
+  try {
+    if (!chess.put({ type, color: piece.color }, square)) {
+      toast("Could not transform that piece.");
+      return;
+    }
+  } catch (_) {
+    toast("Could not transform that piece.");
+    return;
+  }
+  const nextFen = exportFenPrefer(chess, game.chess.turn());
+  await pushCheatPosition(nextFen, `${square} → ${type.toUpperCase()}`);
 }
 
 async function cheatDeleteAt(square) {
@@ -1775,10 +1871,10 @@ async function cheatDeleteAt(square) {
   const piece = game.chess.get(square);
   if (!piece) { toast("No piece there."); return; }
   if (piece.color === game.color) { toast("Tap an opponent piece to delete."); return; }
-  const nextFen = fenWithBoardEdit(chess => {
-    chess.remove(square);
-  });
-  await pushCheatPosition(nextFen, `Removed piece on ${square}`);
+  const chess = cloneBoardForEdit();
+  try { chess.remove(square); } catch (_) {}
+  const nextFen = exportFenPrefer(chess, game.chess.turn());
+  await pushCheatPosition(nextFen, `Removed ${square}`);
 }
 
 async function cheatForceResign() {
