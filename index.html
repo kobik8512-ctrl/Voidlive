@@ -80,7 +80,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .empty{padding:25px 12px;text-align:center;color:var(--muted);line-height:1.5}
 @media(max-width:390px){.wrap{width:calc(100% - 22px)}.game-area{width:calc(100% - 12px);gap:5px}.clock{min-width:78px;font-size:18px;padding:7px 10px}.topbar{gap:8px}.pill{padding:6px 9px}}
 @media(min-width:760px){.screen:not(.game-screen){padding-bottom:26px}.nav{position:static;max-width:480px;margin:0 auto 14px;border:1px solid var(--line);border-radius:16px}.board-shell{max-width:550px;align-self:center}.game-area{padding-top:12px}.game-top{padding-inline:max(16px,calc((100vw - 900px)/2))}}
-.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#b71c1c;color:#fff;border-radius:8px;padding:4px 10px;font-weight:900;font-size:12px;letter-spacing:.06em;vertical-align:middle;margin-right:8px;box-shadow:none;border:0;line-height:1.1;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#b71c1c;color:#ffffff;border-radius:10px;padding:5px 12px;font-weight:800;font-size:13px;letter-spacing:.02em;vertical-align:middle;margin-right:8px;box-shadow:none;border:0;line-height:1;font-family:Arial,Helvetica,sans-serif;text-transform:none}
 .rating-tag{color:var(--muted);font-weight:750;font-size:.92em;margin-left:4px}
 .sq.hint-from{box-shadow:inset 0 0 0 4px #35d39a;z-index:1}
 .sq.hint-to{box-shadow:inset 0 0 0 4px #ffca69;z-index:1}
@@ -1017,13 +1017,16 @@ function startClockTicker() {
     }
   },150);
 }
-function stopClockTicker() { if(clockInterval){clearInterval(clockInterval);clockInterval=null;} }
+function stopClockTicker() {
+  if(clockInterval){clearInterval(clockInterval);clockInterval=null;}
+  if(game&&game._aiTimer){clearTimeout(game._aiTimer);game._aiTimer=null;}
+}
 function setupGame({mode="ai",tc=selectedTc,color="w",stake=0,ai=aiLevel}={}) {
   stopClockTicker(); stopRoomListener(); detachGamePresence();
   const t=parseTc(tc), now=Date.now();
   game={mode,online:false,watch:false,color,tc,stake,aiLevel:ai,chess:new Chess(),clocks:{w:t.unlimited?Infinity:t.base,b:t.unlimited?Infinity:t.base},unlimited:t.unlimited,increment:t.inc,startedAt:t.unlimited?0:now,selected:null,lastMove:null,history:[],over:false,seq:0,oppName:mode==="ai"?"Knightline CPU":mode==="local"?"Player 2":"Opponent",oppRating:1200};
   boardFlipped=color==="b"; renderGameHeader(); show("game-screen"); drawBoard(); startClockTicker();
-  if(mode==="ai"&&game.chess.turn()!==color) setTimeout(playComputerMove,450);
+  if(mode==="ai"&&game.chess.turn()!==color) scheduleComputerMove(400);
 }
 function startOnlineGame(code,room,watch=false) {
   if(!room || !user || room.schema !== 2) return;
@@ -1353,7 +1356,7 @@ function localMove(from,to,promotion) {
     else endLocalGame("draw",game.chess.isStalemate()?"Stalemate":"Draw");
     return;
   }
-  if(game.mode==="ai"&&game.chess.turn()!==game.color) setTimeout(playComputerMove,300);
+  scheduleComputerMove();
 }
 function evaluatePosition(chess,perspective) {
   if(chess.isCheckmate()) return chess.turn()===perspective?-100000:100000;
@@ -1363,27 +1366,49 @@ function evaluatePosition(chess,perspective) {
   return score;
 }
 function chooseAiMove() {
-  const legal=game.chess.moves({verbose:true}); if(!legal.length) return null;
-  if(game.aiLevel===1) return legal[Math.floor(Math.random()*legal.length)];
-  const perspective=game.chess.turn();
-  let scored=[];
-  for(const move of legal) {
-    const copy=new Chess(game.chess.fen()); copy.move({from:move.from,to:move.to,promotion:move.promotion});
-    let score=evaluatePosition(copy,perspective);
-    if(game.aiLevel>=3&&!copy.isGameOver()) {
-      const replies=copy.moves({verbose:true}); let worst=Infinity;
-      for(const reply of replies.slice(0,28)) {
-        const after=new Chess(copy.fen()); after.move({from:reply.from,to:reply.to,promotion:reply.promotion});
-        worst=Math.min(worst,evaluatePosition(after,perspective));
+  if (!game || !game.chess) return null;
+  let legal;
+  try { legal = game.chess.moves({ verbose: true }); } catch { return null; }
+  if (!legal || !legal.length) return null;
+  const level = Number(game.aiLevel) || 2;
+  if (level <= 1) return legal[Math.floor(Math.random() * legal.length)];
+  const perspective = game.chess.turn();
+  const scored = [];
+  for (const move of legal) {
+    let score = 0;
+    try {
+      const copy = new Chess(game.chess.fen());
+      const played = copy.move({ from: move.from, to: move.to, promotion: move.promotion });
+      if (!played) continue;
+      score = evaluatePosition(copy, perspective);
+      if (level >= 3 && !copy.isGameOver()) {
+        const replies = copy.moves({ verbose: true }).slice(0, 20);
+        let worst = Infinity;
+        for (const reply of replies) {
+          try {
+            const after = new Chess(copy.fen());
+            after.move({ from: reply.from, to: reply.to, promotion: reply.promotion });
+            worst = Math.min(worst, evaluatePosition(after, perspective));
+          } catch (_) {}
+        }
+        if (Number.isFinite(worst)) score = worst;
       }
-      if(Number.isFinite(worst)) score=worst;
+      if (move.captured) score += level === 2 ? 1.8 : 0.5;
+    } catch (_) {
+      score = Math.random();
     }
-    if(move.captured) score+=game.aiLevel===2?1.8:0.5;
-    scored.push({move,score});
+    scored.push({ move, score });
   }
-  scored.sort((a,b)=>b.score-a.score);
-  const top=scored.slice(0,Math.min(scored.length,game.aiLevel===2?4:2));
-  return top[Math.floor(Math.random()*top.length)].move;
+  if (!scored.length) return legal[Math.floor(Math.random() * legal.length)];
+  scored.sort((a, b) => b.score - a.score);
+  const topN = level === 2 ? 4 : 2;
+  const top = scored.slice(0, Math.min(scored.length, topN));
+  return top[Math.floor(Math.random() * top.length)].move;
+}
+function scheduleComputerMove(delay = 350) {
+  if (!game || game.mode !== "ai" || game.over) return;
+  clearTimeout(game._aiTimer);
+  game._aiTimer = setTimeout(() => playComputerMove(), delay);
 }
 let stockfishWorker = null;
 let stockfishReady = null;
@@ -1563,9 +1588,28 @@ async function showBestMove() {
   }
 }
 function playComputerMove() {
-  if(!game||game.over||game.mode!=="ai"||game.chess.turn()===game.color) return;
-  const move=chooseAiMove(); if(!move) return;
-  localMove(move.from,move.to,move.promotion);
+  if (!game || game.over || game.mode !== "ai") return;
+  if (game.chess.turn() === game.color) return; // player's turn
+  if (game._aiBusy) return;
+  game._aiBusy = true;
+  try {
+    const move = chooseAiMove();
+    if (!move) {
+      // No move found — if game not over, try once more shortly
+      if (!game.chess.isGameOver()) {
+        game._aiBusy = false;
+        scheduleComputerMove(500);
+      }
+      return;
+    }
+    localMove(move.from, move.to, move.promotion || undefined);
+  } catch (e) {
+    console.warn("AI move failed", e);
+    // Retry so the bot doesn't stall forever after one error
+    scheduleComputerMove(600);
+  } finally {
+    if (game) game._aiBusy = false;
+  }
 }
 async function askPromotion(color) {
   const overlay=$("promo-overlay"); overlay.classList.add("on");
