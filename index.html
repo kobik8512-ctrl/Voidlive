@@ -38,7 +38,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.stat{padding:13px 8px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:14px}.stat strong{display:block;font-size:20px}.stat small{color:var(--muted);font-size:11px}
 .balance{display:flex;align-items:center;gap:8px;padding:10px 13px;border-radius:13px;background:#182944;border:1px solid #314a70;font-weight:900}
 .btn{border:0;border-radius:13px;min-height:46px;padding:12px 15px;font-weight:850;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
-.btn.primary{background:linear-gradient(135deg,var(--blue),var(--blue2));color:white;box-shadow:0 7px 18px #3475eb38}.btn.secondary{background:var(--panel2);border:1px solid var(--line)}.btn.danger{background:#3a1c2a;border:1px solid #713344;color:#ffc2cb}.btn.full{width:100%}.btn.small{min-height:36px;padding:8px 11px;font-size:12px}
+.btn.primary{background:var(--blue);color:white;box-shadow:none}.btn.secondary{background:var(--panel2);border:1px solid var(--line);box-shadow:none}.btn.danger{background:#3a1c2a;border:1px solid #713344;color:#ffc2cb;box-shadow:none}.btn.full{width:100%}.btn.small{min-height:36px;padding:8px 11px;font-size:12px}
 .field{width:100%;background:#0e1728;border:1px solid var(--line);border-radius:12px;padding:13px 14px;outline:none;margin:5px 0}.field:focus{border-color:var(--blue);box-shadow:0 0 0 3px #5793ff22}
 .choice-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.choice{border:1px solid var(--line);border-radius:12px;padding:11px 6px;background:var(--panel);font-weight:850}.choice.active{border-color:var(--blue);background:#1a3760;color:#dceaff}.choice small{display:block;color:var(--muted);font-size:10px;font-weight:600;margin-top:3px}
 .panel{padding:16px;border-radius:18px;background:var(--panel);border:1px solid var(--line);margin-bottom:13px}
@@ -80,14 +80,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .empty{padding:25px 12px;text-align:center;color:var(--muted);line-height:1.5}
 @media(max-width:390px){.wrap{width:calc(100% - 22px)}.game-area{width:calc(100% - 12px);gap:5px}.clock{min-width:78px;font-size:18px;padding:7px 10px}.topbar{gap:8px}.pill{padding:6px 9px}}
 @media(min-width:760px){.screen:not(.game-screen){padding-bottom:26px}.nav{position:static;max-width:480px;margin:0 auto 14px;border:1px solid var(--line);border-radius:16px}.board-shell{max-width:550px;align-self:center}.game-area{padding-top:12px}.game-top{padding-inline:max(16px,calc((100vw - 900px)/2))}}
-.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#c91f42;color:#fff;border-radius:7px;padding:3px 9px;font-weight:1000;font-size:11px;letter-spacing:.04em;vertical-align:middle;margin-right:8px;box-shadow:0 2px 8px #c91f4244}
+.gm-badge{display:inline-flex;align-items:center;justify-content:center;background:#b71c1c;color:#fff;border-radius:8px;padding:4px 10px;font-weight:900;font-size:12px;letter-spacing:.06em;vertical-align:middle;margin-right:8px;box-shadow:none;border:0;line-height:1.1;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .rating-tag{color:var(--muted);font-weight:750;font-size:.92em;margin-left:4px}
 .sq.hint-from{box-shadow:inset 0 0 0 4px #35d39a;z-index:1}
 .sq.hint-to{box-shadow:inset 0 0 0 4px #ffca69;z-index:1}
-.btn.hint{background:linear-gradient(135deg,#2a4a3a,#1a3a2a);border:1px solid #35d39a66;color:#9dffd0}
+.btn.hint{background:#1e3a2f;border:1px solid #2f5a48;color:#9dffd0;box-shadow:none}
 #btn-hint{display:none}
-#btn-cheat-orb{display:none;width:40px;height:40px;border-radius:50%;border:2px solid #ffca6966;background:radial-gradient(circle at 35% 30%,#ffd98a,#c9892a 55%,#7a4a10);box-shadow:0 4px 14px #0006,0 0 0 1px #ffca6933;font-size:16px;padding:0;line-height:1;flex-shrink:0}
-#btn-cheat-orb.on{box-shadow:0 0 0 3px #ffca6966,0 4px 18px #ffca6944}
+#btn-cheat-orb{display:none;width:40px;height:40px;border-radius:50%;border:1px solid #8a6a2a;background:#c9a24a;box-shadow:none;font-size:16px;padding:0;line-height:1;flex-shrink:0;color:#2a1f08}
+#btn-cheat-orb.on{background:#a88430;border-color:#c9a24a}
 .cheat-panel{display:none;margin-top:8px;padding:12px;border-radius:14px;background:#132036;border:1px solid #3a4e70}
 .cheat-panel.on{display:block}
 .cheat-panel h3{margin:0 0 10px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
