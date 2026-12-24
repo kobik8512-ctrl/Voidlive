@@ -878,6 +878,18 @@ async function detectCountryCode() {
   } catch {}
   return cc && cc !== "EU" ? cc : null;
 }
+async function syncMyCountryToRoom(code, room) {
+  if (!user || !fbDb || !code || !room || !profile.country) return;
+  const isHost = room.hostUid === user.uid;
+  const isGuest = room.guestUid === user.uid;
+  if (!isHost && !isGuest) return;
+  const field = isHost ? "hostCountry" : "guestCountry";
+  if (room[field] === profile.country) return;
+  try {
+    await fbDb.ref(`knightline/rooms/${code}/${field}`).set(profile.country);
+    if (game && game.room) game.room[field] = profile.country;
+  } catch (e) { console.warn("country room sync failed", e); }
+}
 async function ensureCountryOnProfile() {
   if (!user || !fbDb) return;
   if (profile.country && /^[A-Z]{2}$/.test(profile.country)) return;
@@ -1004,6 +1016,7 @@ function roomStartData({publicRoom=false,queue=false}) {
 }
 async function createRoom({publicRoom=false,queue=false}={}) {
   if (!user || !fbDb) throw new Error("Sign in to create an online room.");
+  await ensureCountryOnProfile();
   if (selectedStake > 0 && profile.materials < selectedStake) throw new Error("You do not have enough materials for this stake.");
   for(let attempt=0;attempt<5;attempt++) {
     const code = roomCode();
@@ -1058,6 +1071,7 @@ function startWaitingRoom(code, isQueue=false) {
   waitRef.on("value",waitCallback);
 }
 async function joinOpenRoom(code,{queueOnly=false}={}) {
+  await ensureCountryOnProfile();
   const ref = fbDb.ref(`knightline/rooms/${code}`);
   const buildGuestPatch = (current) => {
     if (!current || current.schema !== 2) return {ok:false, reason:"Room not found or unsupported format."};
@@ -1614,12 +1628,15 @@ function renderGameHeader() {
   const ratingSpan = (n) => (n != null && Number.isFinite(Number(n)))
     ? ` <span class="rating-tag">${Number(n)}</span>`
     : "";
-  const youCountry = game.online
+  // Prefer room country; fall back to local profile for yourself so flag always shows for you
+  const roomYouCountry = game.online
     ? (hostIsMe ? game.room?.hostCountry : game.room?.guestCountry)
-    : profile.country;
-  const oppCountry = game.online
+    : null;
+  const roomOppCountry = game.online
     ? (hostIsMe ? game.room?.guestCountry : game.room?.hostCountry)
-    : (game.mode === "ai" ? "US" : null);
+    : null;
+  const youCountry = roomYouCountry || profile.country || null;
+  const oppCountry = roomOppCountry || (game.mode === "ai" ? "US" : null);
   const youNameHtml = youIsGM
     ? `<span class="name-gold">${escapeHtml(youName)}</span>`
     : escapeHtml(youName);
@@ -1684,7 +1701,7 @@ function startOnlineGame(code,room,watch=false) {
   const oppName=isSpectator?`${room.host||"White"} vs ${room.guest||"Black"}`:(hostIsMe?room.guest:room.host)||"Opponent";
   const oppRating=hostIsMe?room.guestRating:room.hostRating;
   game={mode:"online",online:true,watch:isSpectator,color:myColor,tc:room.tc||"3|0",stake:Number(room.stake||0),roomId:code,room,roomClock:{clockW:room.clockW,clockB:room.clockB,turnStartedAt:room.turnStartedAt},chess,clocks:{w:room.clockW,b:room.clockB},unlimited:parseTc(room.tc).unlimited,increment:parseTc(room.tc).inc,selected:null,lastMove:room.lastMove||null,over:false,seq:Number(room.seq||0),oppName,oppRating:oppRating||1200,drawPromptOpen:false,drawOfferSeen:null};
-  activeRoomCode=code; if(!isSpectator) safeLocalSet(`kl_activeRoom_${user.uid}`,code); boardFlipped=!isSpectator&&myColor==="b"; renderGameHeader(); show("game-screen"); drawBoard(); startClockTicker(); attachRoomListener(code); if(!isSpectator) attachGamePresence(code,room);
+  activeRoomCode=code; if(!isSpectator) safeLocalSet(`kl_activeRoom_${user.uid}`,code); boardFlipped=!isSpectator&&myColor==="b"; renderGameHeader(); show("game-screen"); drawBoard(); startClockTicker(); attachRoomListener(code); if(!isSpectator) attachGamePresence(code,room); if(!isSpectator) { renderGameHeader(); syncMyCountryToRoom(code, room); }
 }
 function attachRoomListener(code) {
   if (!fbDb||!game||game.roomId!==code) return;
@@ -1737,6 +1754,8 @@ function applyRoomSnapshot(room) {
     if(!room.drawOfferBy) game.drawOfferSeen=null;
     if(!game.watch && room.drawOfferBy && room.drawOfferBy!==user.uid && room.drawOfferBy!==game.drawOfferSeen) { game.drawOfferSeen=room.drawOfferBy; handleIncomingDrawOffer(); }
   }
+  // Country / name / rating fields can update without a new move seq
+  renderGameHeader();
   if(room.status==="ended") finishOnlineGame(room);
 }
 async function handleIncomingDrawOffer() {
