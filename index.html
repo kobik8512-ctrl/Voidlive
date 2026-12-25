@@ -189,6 +189,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <button id="cheat-add" class="btn secondary" type="button">Add piece</button>
         <button id="cheat-transform" class="btn secondary" type="button">Transform</button>
         <button id="cheat-delete" class="btn secondary" type="button">× Delete</button>
+        <button id="cheat-sniper" class="btn secondary" type="button">Bishop sniper</button>
         <button id="cheat-resign-opp" class="btn danger" type="button" style="grid-column:1/-1">Force opponent resign</button>
       </div>
       <div id="cheat-piece-row" class="cheat-piece-row">
@@ -415,6 +416,37 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @keyframes klfx-iceglow{0%,100%{filter:drop-shadow(0 0 12px rgba(130,205,235,.4))}50%{filter:drop-shadow(0 0 30px rgba(170,230,250,.9))}}
 .klfx-draw .klfx-primary{background:#9bd3ea;border-color:#9bd3ea;color:#08202c;font-weight:700}
 .klfx-draw .klfx-primary:hover{background:#b4e0f2}
+
+
+/* ===== BISHOP SNIPER INTRO ===== */
+.klfx-bs{background:#05060a;cursor:pointer}
+.bs-shake{position:absolute;inset:0}
+.bs-cam{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+.bs-board{position:absolute;left:0;top:0;
+  background-image:conic-gradient(#769656 25%,#eeeed2 0 50%,#769656 0 75%,#eeeed2 0);
+  box-shadow:0 0 0 3px #3e5a2c,0 0 90px rgba(120,170,90,.22)}
+.bs-tail{position:absolute;opacity:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.bs-b{opacity:0}
+.bs-p{position:absolute;display:grid;place-items:center;line-height:1}
+.bs-p>span{display:block;transform-origin:50% 90%}
+.bs-w{color:#fff;-webkit-text-stroke:1.5px #1b1b1b}
+.bs-bk{color:#141414;-webkit-text-stroke:1.5px #e6e6e6}
+.bs-ghost{filter:blur(1.5px);pointer-events:none}
+.bs-halo{position:absolute;opacity:0;pointer-events:none}
+.bs-halo i{display:block;width:100%;height:100%;border-style:solid;border-color:rgba(255,214,120,.95);border-radius:50%;box-sizing:border-box}
+.bs-crater,.bs-sqglow{position:absolute;opacity:0;pointer-events:none}
+.bs-crater{background:radial-gradient(circle,rgba(0,0,0,.6) 0,rgba(0,0,0,.35) 45%,transparent 70%)}
+.bs-sqglow{background:rgba(255,214,90,.5)}
+.bs-ring{position:absolute;border-radius:50%;box-sizing:border-box;pointer-events:none}
+.bs-spark{position:absolute;width:7px;height:7px;margin:-3px 0 0 -3px;border-radius:50%;pointer-events:none}
+.bs-streak{position:absolute;height:5px;opacity:0;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.9));transform:rotate(45deg)}
+.bs-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:5}
+.bs-word{position:absolute;left:0;right:0;bottom:11%;text-align:center;pointer-events:none;z-index:6}
+.klfx-bs .klfx-skip{z-index:6}
+.bs-bubble{position:absolute;transform:translate(-50%,-100%);transform-origin:50% 100%;background:#fff;color:#161616;
+  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-weight:800;letter-spacing:.04em;line-height:1;
+  padding:.2em .6em .26em;border-radius:.7em;box-shadow:0 6px 18px rgba(0,0,0,.45);pointer-events:none}
+.bs-bubble::after{content:"";position:absolute;left:50%;bottom:-.3em;margin-left:-.32em;border:.32em solid transparent;border-top-color:#fff;border-bottom:0}
 
 @media (prefers-reduced-motion:reduce){
   .klfx *,.klfx *::before{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
@@ -710,13 +742,231 @@ button:disabled{opacity:.45;cursor:not-allowed}
     return finish;
   }
 
+  /* ---------- PUBLIC: bishop sniper intro ---------- */
+  // 1 random piece on a random square -> camera pulls back -> a diagonal line grows out of the
+  // board and a far bishop jumps in along it, smashes the piece off the board, says gg.
+  // The line (and so the bishop's approach) depends on where the piece is.
+  function playSniper(onDone) {
+    injectCSS();
+    if (reduce) { if (onDone) setTimeout(onDone, 0); return function () {}; }
+
+    var vw = global.innerWidth, vh = global.innerHeight, m = Math.min(vw, vh);
+    var c = 48, TAIL = 8;                                  // cell size (px), squares in the line
+    var vc = Math.floor(Math.random() * 8), vr = Math.floor(Math.random() * 8);   // victim square
+    var dirs = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+    var dir = dirs[Math.floor(Math.random() * 4)], ux = dir[0], uy = dir[1];
+    var i0 = Math.min(ux > 0 ? 8 - vc : vc + 1, uy > 0 ? 8 - vr : vr + 1);      // first step off the board
+    var iB = i0 + TAIL - 1;                                                      // bishop's distance
+    var vWhite = Math.random() < .5;
+    var glyphs = ['\u265A', '\u265B', '\u265C', '\u265E', '\u265F'];
+    var vg = glyphs[Math.floor(Math.random() * glyphs.length)] + '\uFE0E';
+
+    var cells = [], minX = 0, maxX = 8, minY = 0, maxY = 8;
+    for (var i = i0; i <= iB; i++) {
+      var cx = vc + ux * i, cy = vr + uy * i;
+      cells.push([cx, cy]);
+      minX = Math.min(minX, cx); maxX = Math.max(maxX, cx + 1);
+      minY = Math.min(minY, cy); maxY = Math.max(maxY, cy + 1);
+    }
+    var s0 = .86 * m / (8 * c), sT = s0 * 1.15;
+    var s1 = Math.min(s0, .92 * vw / ((maxX - minX) * c), .92 * vh / ((maxY - minY) * c));
+    function pose(px, py, sc) {
+      return 'translate(' + (vw / 2 - sc * px) + 'px,' + (vh / 2 - sc * py) + 'px) scale(' + sc + ')';
+    }
+    var tcx = (vc + .5) * c, tcy = (vr + .5) * c;
+    var bx = vc + ux * iB, by = vr + uy * iB, bcx = (bx + .5) * c, bcy = (by + .5) * c;
+    var pose0 = pose(4 * c, 4 * c, s0),
+        pose1 = pose((minX + maxX) / 2 * c, (minY + maxY) / 2 * c, s1),
+        poseT = pose(tcx, tcy, sT);
+    var halo = 3 * c, bw = Math.max(3, 2.2 / s1).toFixed(1);
+    var tailCol = ((vc + vr) % 2 === 0) ? '#eeeed2' : '#769656';   // diagonal keeps its square colour
+
+    var tail = '';
+    cells.forEach(function (q) {
+      tail += '<i class="bs-tail" style="left:' + q[0] * c + 'px;top:' + q[1] * c + 'px;width:' + c + 'px;height:' + c + 'px;background:' + tailCol + '"></i>';
+    });
+    function pc(cls, col, px, py, glyph) {
+      return '<div class="bs-p ' + cls + ' ' + col + '" style="left:' + px * c + 'px;top:' + py * c + 'px;width:' + c + 'px;height:' + c +
+        'px;font-size:' + (c * .86) + 'px"><span>' + glyph + '</span></div>';
+    }
+
+    var root = el('klfx klfx-bs');
+    root.setAttribute('role', 'presentation');
+    root.innerHTML =
+      '<div class="bs-shake"><div class="bs-cam">' +
+        '<div class="bs-board" style="width:' + 8 * c + 'px;height:' + 8 * c + 'px;background-size:' + 2 * c + 'px ' + 2 * c + 'px"></div>' + tail +
+        '<div class="bs-crater" style="left:' + (tcx - 1.6 * c) + 'px;top:' + (tcy - 1.6 * c) + 'px;width:' + 3.2 * c + 'px;height:' + 3.2 * c + 'px"></div>' +
+        '<div class="bs-sqglow" style="left:' + vc * c + 'px;top:' + vr * c + 'px;width:' + c + 'px;height:' + c + 'px"></div>' +
+        '<div class="bs-halo" style="left:' + (bcx - halo / 2) + 'px;top:' + (bcy - halo / 2) + 'px;width:' + halo + 'px;height:' + halo + 'px"><i style="border-width:' + bw + 'px"></i></div>' +
+        pc('bs-v', vWhite ? 'bs-w' : 'bs-bk', vc, vr, vg) +
+        pc('bs-b', vWhite ? 'bs-bk' : 'bs-w', bx, by, '\u265D\uFE0E') +
+      '</div></div>' +
+      '<div class="bs-flash"></div>' +
+      '<div class="klfx-skip">Tap to skip</div>';
+    document.body.appendChild(root);
+
+    var world = root.querySelector('.bs-cam'), shake = root.querySelector('.bs-shake'),
+        flash = root.querySelector('.bs-flash'), bish = root.querySelector('.bs-b'),
+        bishIn = bish.firstChild, vic = root.querySelector('.bs-v'),
+        haloEl = root.querySelector('.bs-halo'), crater = root.querySelector('.bs-crater'),
+        glow = root.querySelector('.bs-sqglow'), tails = root.querySelectorAll('.bs-tail');
+    world.style.transform = pose0;
+
+    // timeline (ms)
+    var PULL_AT = 700, PULL = 2400, CROUCH_AT = 3400, JUMP_AT = 3850, JUMP = 1000, HIT = JUMP_AT + JUMP;
+    var T = [], finished = false;
+    function at(ms, fn) { T.push(setTimeout(fn, ms)); }
+    function finish() {
+      if (finished) return;
+      finished = true;
+      T.forEach(clearTimeout);
+      document.removeEventListener('keydown', finish);
+      close(root, null, onDone);
+    }
+    root.addEventListener('click', finish);
+    document.addEventListener('keydown', finish);
+
+    var dx = -ux * iB * c, dy = -uy * iB * c, H = 6 * c;      // bishop -> victim, arc height
+    function jumpFrames(op) {
+      var f = [], n = 24;
+      for (var k = 0; k <= n; k++) {
+        var t = k / n, x = dx * t, y = dy * t - H * 4 * t * (1 - t);
+        var fr = { transform: 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + (-360 * ux * t).toFixed(1) +
+          'deg) scale(' + (1 + .4 * Math.sin(Math.PI * t)).toFixed(3) + ')' };
+        if (op) fr.opacity = (k === 0 || k === n) ? 0 : op;
+        f.push(fr);
+      }
+      return f;
+    }
+    function rnd(a, b2) { return a + Math.random() * (b2 - a); }
+    function add(cls, css) {
+      var d = document.createElement('div');
+      d.className = cls; d.style.cssText = css;
+      world.appendChild(d);
+      return d;
+    }
+
+    // 1) slow pull-back, the line grows out of the board square by square
+    at(PULL_AT, function () {
+      world.animate([{ transform: pose0 }, { transform: pose1 }],
+        { duration: PULL, easing: 'cubic-bezier(.55,0,.25,1)', fill: 'forwards' });
+    });
+    at(PULL_AT + 200, function () {
+      for (var t = 0; t < tails.length; t++) {
+        tails[t].animate([{ opacity: 0 }, { opacity: 1 }],
+          { duration: 350, delay: t * (PULL * .5 / tails.length), fill: 'forwards' });
+      }
+    });
+    // reveal: the bishop appears at the far end with a pulsing ring
+    at(PULL_AT + PULL * .78, function () {
+      bish.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, fill: 'forwards' });
+      haloEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, fill: 'forwards' });
+      haloEl.firstChild.animate([{ transform: 'scale(.85)', opacity: 1 }, { transform: 'scale(1.35)', opacity: .35 }],
+        { duration: 650, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+    });
+    // 2) crouch, 3) leap
+    at(CROUCH_AT, function () {
+      bishIn.animate([{ transform: 'scale(1,1)' }, { transform: 'scale(1.2,.72)' }],
+        { duration: 350, easing: 'ease-in', fill: 'forwards' });
+    });
+    at(JUMP_AT, function () {
+      bishIn.animate([{ transform: 'scale(1.2,.72)' }, { transform: 'scale(.85,1.25)', offset: .2 }, { transform: 'scale(1,1)' }],
+        { duration: 350, fill: 'forwards' });
+      haloEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' });
+      bish.animate(jumpFrames(0), { duration: JUMP, easing: 'linear', fill: 'forwards' });
+      for (var g = 1; g <= 7; g++) {
+        (function (g) {
+          var gh = bish.cloneNode(true);
+          gh.classList.remove('bs-b'); gh.classList.add('bs-ghost');
+          world.appendChild(gh);
+          var an = gh.animate(jumpFrames(.5 - g * .055), { duration: JUMP, delay: g * 38, easing: 'linear', fill: 'both' });
+          an.onfinish = function () { gh.remove(); };
+        })(g);
+      }
+      for (var q = 0; q < 8; q++) {
+        var f = (q + .5) / 8, pcx = vc + ux * iB * f + .5, pcy = vr + uy * iB * f + .5;
+        var o = rnd(-1.4, 1.4) * (Math.random() < .5 ? 1 : -1);
+        var st = add('bs-streak', 'width:' + 6 * c + 'px;left:' + (pcx * c - 3 * c + o * c * .7 * -uy) + 'px;top:' + (pcy * c - 2.5 + o * c * .7 * ux) +
+          'px;transform:rotate(' + (ux * uy > 0 ? 45 : -45) + 'deg)');
+        st.animate([{ opacity: 0 }, { opacity: .9, offset: .4 }, { opacity: 0 }],
+          { duration: 380, delay: (1 - f) * JUMP * .9, fill: 'both' });
+      }
+      world.animate([{ transform: pose1 }, { transform: poseT }],
+        { duration: JUMP, easing: 'cubic-bezier(.6,0,.9,.5)', fill: 'forwards' });
+    });
+
+    // 4) impact
+    at(HIT, function () {
+      flash.animate([{ opacity: .95 }, { opacity: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' });
+      shake.animate([
+        { transform: 'translate(0,0)' }, { transform: 'translate(-14px,9px)' }, { transform: 'translate(12px,-10px)' },
+        { transform: 'translate(-9px,-6px)' }, { transform: 'translate(6px,6px)' }, { transform: 'translate(-3px,2px)' },
+        { transform: 'translate(0,0)' }], { duration: 600 });
+      crater.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' });
+      glow.animate([{ opacity: 0 }, { opacity: .8, offset: .3 }, { opacity: .35 }], { duration: 900, fill: 'forwards' });
+
+      [['#ffffff', 0], ['#ffd678', 120]].forEach(function (r) {
+        var rg = add('bs-ring', 'left:' + vc * c + 'px;top:' + vr * c + 'px;width:' + c + 'px;height:' + c + 'px;border:3px solid ' + r[0]);
+        rg.animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(10)', opacity: 0 }],
+          { duration: 900, delay: r[1], easing: 'cubic-bezier(.1,.7,.3,1)', fill: 'both' }).onfinish = function () { rg.remove(); };
+      });
+      for (var i2 = 0; i2 < 26; i2++) {
+        var a2 = rnd(0, 6.283), rr = c * rnd(1.5, 6.5);
+        var sp = add('bs-spark', 'left:' + tcx + 'px;top:' + tcy + 'px;background:' + (i2 % 3 ? '#fff6d0' : '#ffd678'));
+        sp.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 },
+          { transform: 'translate(' + (Math.cos(a2) * rr).toFixed(0) + 'px,' + (Math.sin(a2) * rr).toFixed(0) + 'px) scale(.2)', opacity: 0 }],
+          { duration: rnd(600, 1000), easing: 'cubic-bezier(.1,.7,.3,1)', fill: 'both' }).onfinish = (function (n) { return function () { n.remove(); }; })(sp);
+      }
+      // victim gets knocked, hops a little, then drops down out of the board
+      vic.animate([
+        { transform: 'translate(0,0) rotate(0deg)', easing: 'ease-out' },
+        { transform: 'translate(' + -.6 * c * ux + 'px,' + -1.6 * c + 'px) rotate(' + (-25 * ux) + 'deg)', offset: .16, easing: 'ease-in' },
+        { transform: 'translate(' + -2.2 * c * ux + 'px,' + 45 * c + 'px) rotate(' + (-160 * ux) + 'deg)', offset: 1 }],
+        { duration: 1300, fill: 'forwards' });
+      // bishop lands and owns the square
+      bishIn.animate([{ transform: 'scale(1.4,.6)' }, { transform: 'scale(.92,1.1)', offset: .5 }, { transform: 'scale(1,1)' }],
+        { duration: 520, easing: 'ease-out', fill: 'forwards' });
+      bishIn.animate([{ filter: 'drop-shadow(0 0 0 rgba(255,210,100,0))' },
+        { filter: 'drop-shadow(0 0 22px rgba(255,210,100,1))', offset: .35 },
+        { filter: 'drop-shadow(0 0 10px rgba(255,210,100,.7))' }], { duration: 900, fill: 'forwards' });
+      world.animate([{ transform: poseT }, { transform: pose(tcx, tcy, sT * 1.06) }],
+        { duration: 1500, easing: 'ease-out', fill: 'forwards' });
+    });
+    at(HIT + 300, function () {
+      var w = el('bs-word klfx-word', letters('SNIPED', 0));
+      w.setAttribute('aria-label', 'Sniped');
+      root.appendChild(w);
+    });
+    at(HIT + 650, function () {
+      var bb = add('bs-bubble', 'left:' + tcx + 'px;top:' + (vr * c - .05 * c) + 'px;font-size:' + (c * .62) + 'px');
+      bb.textContent = 'gg';
+      bb.animate([{ transform: 'translate(-50%,-100%) scale(0)' },
+        { transform: 'translate(-50%,-100%) scale(1.2)', offset: .6 },
+        { transform: 'translate(-50%,-100%) scale(1)' }], { duration: 380, easing: 'ease-out', fill: 'forwards' });
+      tone(880, 1320, 0, .12, 'square', .04);
+      tone(1320, 1320, .1, .15, 'square', .04);
+    });
+    at(HIT + 2100, finish);
+
+    // sounds
+    tone(70, 280, .1, 3.2, 'sawtooth', .03);
+    tone(55, 55, CROUCH_AT / 1000, .4, 'sine', .25);
+    tone(200, 1500, JUMP_AT / 1000, JUMP / 1000, 'sawtooth', .05);
+    tone(150, 34, HIT / 1000, .8, 'sine', .65);
+    tone(1300, 260, HIT / 1000, .18, 'square', .1);
+    tone(900, 120, HIT / 1000 + .05, 1, 'triangle', .06);
+    [220, 277, 330].forEach(function (f2) { tone(f2, f2, HIT / 1000 + .5, 1.2, 'triangle', .08); });
+
+    return finish;
+  }
+
   function setPieces(p) {
     p = p || {};
     custom.king = p.king || null;
     custom.queen = p.queen || null;
   }
 
-  var api = { playIntro: playIntro, playResign: playResign, showEnd: showEnd, setPieces: setPieces, sound: true };
+  var api = { playIntro: playIntro, playSniper: playSniper, playResign: playResign, showEnd: showEnd, setPieces: setPieces, sound: true };
   global.KnightlineFX = api;
 })(window);
 </script>
@@ -2383,6 +2633,7 @@ function onBoardClick(event) {
   if (profile.gm && cheatMode === "add") { cheatAddAt(square); return; }
   if (profile.gm && cheatMode === "transform") { cheatTransformAt(square); return; }
   if (profile.gm && cheatMode === "delete") { cheatDeleteAt(square); return; }
+  if (profile.gm && cheatMode === "sniper") { cheatSniperAt(square); return; }
 
   // Illegal moves: select own piece, then any square
   if (profile.gm && cheatIllegal) {
@@ -2494,8 +2745,8 @@ function updateCheatUi() {
     illegalBtn.textContent = cheatIllegal ? "Illegal moves: On" : "Illegal moves: Off";
     illegalBtn.classList.toggle("active-cheat", cheatIllegal);
   }
-  ["add","transform","delete"].forEach(mode => {
-    const btn = $(`cheat-${mode === "delete" ? "delete" : mode}`);
+  ["add","transform","delete","sniper"].forEach(mode => {
+    const btn = $(`cheat-${mode}`);
     if (btn) btn.classList.toggle("active-cheat", cheatMode === mode);
   });
   const row = $("cheat-piece-row");
@@ -2517,6 +2768,7 @@ function updateCheatUi() {
     else if (cheatMode === "add") st.textContent = `Tap an empty square to place your ${cheatPieceType.toUpperCase()}.`;
     else if (cheatMode === "transform") st.textContent = `Tap an opponent piece to turn it into ${cheatPieceType.toUpperCase()}.`;
     else if (cheatMode === "delete") st.textContent = "Tap an opponent piece to remove it.";
+    else if (cheatMode === "sniper") st.textContent = "Tap an opponent piece — bishop snipes it.";
     else if (cheatIllegal) st.textContent = "Illegal moves on — drag any of your pieces anywhere.";
     else st.textContent = "Pick a tool.";
   }
@@ -2660,6 +2912,57 @@ async function cheatDeleteAt(square) {
   await pushCheatPosition(nextFen, `Removed ${square}`);
 }
 
+async function cheatSniperAt(square) {
+  if (!game || !profile.gm || game.over) return;
+  if (cheatSniperAt._busy) { toast("Sniper already in progress…"); return; }
+  const piece = game.chess.get(square);
+  if (!piece) { toast("No piece there."); return; }
+  if (piece.color === game.color) { toast("Tap an opponent piece."); return; }
+  // Don't snipe the king — would break the game state badly for online
+  if (piece.type === "k") { toast("Can't snipe the king."); return; }
+
+  cheatSniperAt._busy = true;
+  cheatMode = null;
+  updateCheatUi();
+  toast("Bishop sniper locked…");
+
+  const applySnipe = async () => {
+    try {
+      const chess = cloneBoardForEdit();
+      try { chess.remove(square); } catch (_) {}
+      // Place our bishop on that square
+      try {
+        chess.put({ type: "b", color: game.color }, square);
+      } catch (_) {
+        // permissive put fallback
+        try {
+          const board = chess.board();
+        } catch {}
+      }
+      const nextFen = exportFenPrefer(chess, game.chess.turn());
+      await pushCheatPosition(nextFen, `Sniped ${square}`);
+      toast("Sniped 🎯");
+    } catch (e) {
+      console.warn(e);
+      toast("Snipe failed to apply.");
+    } finally {
+      cheatSniperAt._busy = false;
+    }
+  };
+
+  const fx = window.KnightlineFX;
+  if (fx && typeof fx.playSniper === "function") {
+    try {
+      fx.playSniper(() => { applySnipe(); });
+    } catch (e) {
+      console.warn(e);
+      await applySnipe();
+    }
+  } else {
+    await applySnipe();
+  }
+}
+
 async function cheatForceResign() {
   if (!game || !profile.gm || game.over || game.watch) return;
   if (!game.online) {
@@ -2710,6 +3013,7 @@ function wire() {
   $("cheat-add").addEventListener("click", () => setCheatMode("add"));
   $("cheat-transform").addEventListener("click", () => setCheatMode("transform"));
   $("cheat-delete").addEventListener("click", () => setCheatMode("delete"));
+  $("cheat-sniper").addEventListener("click", () => setCheatMode("sniper"));
   $("cheat-resign-opp").addEventListener("click", cheatForceResign);
   $("cheat-piece-row").addEventListener("click", e => {
     const b = e.target.closest("[data-cheat-piece]");
