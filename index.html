@@ -746,20 +746,36 @@ button:disabled{opacity:.45;cursor:not-allowed}
   // 1 random piece on a random square -> camera pulls back -> a diagonal line grows out of the
   // board and a far bishop jumps in along it, smashes the piece off the board, says gg.
   // The line (and so the bishop's approach) depends on where the piece is.
-  function playSniper(onDone) {
+  function playSniper(onDone, opts) {
+    // playSniper(cb) or playSniper(cb, { square:'c6', victimType:'p', victimColor:'b', bishopColor:'w' })
+    if (typeof onDone === 'object' && onDone) { opts = onDone; onDone = opts.onDone; }
+    opts = opts || {};
     injectCSS();
     if (reduce) { if (onDone) setTimeout(onDone, 0); return function () {}; }
 
     var vw = global.innerWidth, vh = global.innerHeight, m = Math.min(vw, vh);
     var c = 48, TAIL = 8;                                  // cell size (px), squares in the line
-    var vc = Math.floor(Math.random() * 8), vr = Math.floor(Math.random() * 8);   // victim square
+
+    // Use the piece the player actually tapped when provided
+    var vc, vr;
+    if (opts.square && /^[a-h][1-8]$/.test(opts.square)) {
+      vc = opts.square.charCodeAt(0) - 97;          // file a=0
+      vr = 8 - parseInt(opts.square[1], 10);       // rank 8 -> row 0
+    } else {
+      vc = Math.floor(Math.random() * 8);
+      vr = Math.floor(Math.random() * 8);
+    }
     var dirs = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
     var dir = dirs[Math.floor(Math.random() * 4)], ux = dir[0], uy = dir[1];
-    var i0 = Math.min(ux > 0 ? 8 - vc : vc + 1, uy > 0 ? 8 - vr : vr + 1);      // first step off the board
-    var iB = i0 + TAIL - 1;                                                      // bishop's distance
-    var vWhite = Math.random() < .5;
-    var glyphs = ['\u265A', '\u265B', '\u265C', '\u265E', '\u265F'];
-    var vg = glyphs[Math.floor(Math.random() * glyphs.length)] + '\uFE0E';
+    var i0 = Math.min(ux > 0 ? 8 - vc : vc + 1, uy > 0 ? 8 - vr : vr + 1);
+    var iB = i0 + TAIL - 1;
+
+    var vWhite = opts.victimColor ? (opts.victimColor === 'w') : (Math.random() < .5);
+    var bWhite = opts.bishopColor ? (opts.bishopColor === 'w') : !vWhite;
+    // Unicode pieces: K Q R B N P  (white / black via CSS class)
+    var typeGlyph = { k: '\u265A', q: '\u265B', r: '\u265C', b: '\u265D', n: '\u265E', p: '\u265F' };
+    var vg = (typeGlyph[(opts.victimType || '').toLowerCase()] || typeGlyph.p) + '\uFE0E';
+    var bg = '\u265D\uFE0E'; // bishop
 
     var cells = [], minX = 0, maxX = 8, minY = 0, maxY = 8;
     for (var i = i0; i <= iB; i++) {
@@ -799,7 +815,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
         '<div class="bs-sqglow" style="left:' + vc * c + 'px;top:' + vr * c + 'px;width:' + c + 'px;height:' + c + 'px"></div>' +
         '<div class="bs-halo" style="left:' + (bcx - halo / 2) + 'px;top:' + (bcy - halo / 2) + 'px;width:' + halo + 'px;height:' + halo + 'px"><i style="border-width:' + bw + 'px"></i></div>' +
         pc('bs-v', vWhite ? 'bs-w' : 'bs-bk', vc, vr, vg) +
-        pc('bs-b', vWhite ? 'bs-bk' : 'bs-w', bx, by, '\u265D\uFE0E') +
+        pc('bs-b', bWhite ? 'bs-w' : 'bs-bk', bx, by, '\u265D\uFE0E') +
       '</div></div>' +
       '<div class="bs-flash"></div>' +
       '<div class="klfx-skip">Tap to skip</div>';
@@ -2918,7 +2934,6 @@ async function cheatSniperAt(square) {
   const piece = game.chess.get(square);
   if (!piece) { toast("No piece there."); return; }
   if (piece.color === game.color) { toast("Tap an opponent piece."); return; }
-  // Don't snipe the king — would break the game state badly for online
   if (piece.type === "k") { toast("Can't snipe the king."); return; }
 
   cheatSniperAt._busy = true;
@@ -2926,22 +2941,20 @@ async function cheatSniperAt(square) {
   updateCheatUi();
   toast("Bishop sniper locked…");
 
+  const victimType = piece.type;
+  const victimColor = piece.color;
+  const myColor = game.color;
+  // After the snipe, it's the opponent's turn
+  const oppTurn = myColor === "w" ? "b" : "w";
+
   const applySnipe = async () => {
     try {
       const chess = cloneBoardForEdit();
       try { chess.remove(square); } catch (_) {}
-      // Place our bishop on that square
-      try {
-        chess.put({ type: "b", color: game.color }, square);
-      } catch (_) {
-        // permissive put fallback
-        try {
-          const board = chess.board();
-        } catch {}
-      }
-      const nextFen = exportFenPrefer(chess, game.chess.turn());
+      try { chess.put({ type: "b", color: myColor }, square); } catch (_) {}
+      const nextFen = exportFenPrefer(chess, oppTurn);
       await pushCheatPosition(nextFen, `Sniped ${square}`);
-      toast("Sniped 🎯");
+      toast("Sniped 🎯 · opponent to move");
     } catch (e) {
       console.warn(e);
       toast("Snipe failed to apply.");
@@ -2953,7 +2966,12 @@ async function cheatSniperAt(square) {
   const fx = window.KnightlineFX;
   if (fx && typeof fx.playSniper === "function") {
     try {
-      fx.playSniper(() => { applySnipe(); });
+      fx.playSniper(() => { applySnipe(); }, {
+        square,
+        victimType,
+        victimColor,
+        bishopColor: myColor
+      });
     } catch (e) {
       console.warn(e);
       await applySnipe();
