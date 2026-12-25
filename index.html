@@ -3436,6 +3436,7 @@ async function cheatSniperAt(square) {
   updateCheatUi();
 
   // Runs ONCE, at the moment the bishop lands. Uses the same cheat path as Add/Delete.
+  // After the snipe, turn passes to the opponent so you don't get two moves.
   const applySnipe = () => {
     if (!game || game.over) return;
     const now = game.chess.get(square);
@@ -3445,7 +3446,8 @@ async function cheatSniperAt(square) {
     let ok = false;
     try { ok = chess.put({ type: "b", color: mine }, square); } catch (_) {}
     if (!ok) { toast("Snipe could not be applied."); return; }
-    pushCheatPosition(exportFenPrefer(chess, game.chess.turn()), "Sniped " + square);
+    const oppTurn = mine === "w" ? "b" : "w";
+    pushCheatPosition(exportFenPrefer(chess, oppTurn), "Sniped " + square);
   };
 
   const fx = window.KnightlineFX;
